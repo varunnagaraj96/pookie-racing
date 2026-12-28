@@ -47,7 +47,7 @@ export function startPookieRacing() {
   renderer.shadowMap.enabled = SWITCHES.shadows;
   renderer.shadowMap.type = THREE.VSMShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.94;
+  renderer.toneMappingExposure = 1.06;
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(56, 16 / 9, 0.2, 220);
@@ -69,9 +69,9 @@ export function startPookieRacing() {
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  const hemiLight = new THREE.HemisphereLight(0xfff4e4, 0x8a6a50, 0.68);
+  const hemiLight = new THREE.HemisphereLight(0xfffaf2, 0xd8b490, 0.96);
   scene.add(hemiLight);
-  const bounceLight = new THREE.DirectionalLight(0xb8d4ff, 0.34);
+  const bounceLight = new THREE.DirectionalLight(0xdcecff, 0.48);
   bounceLight.position.set(16, 12, -10);
   scene.add(bounceLight);
 
@@ -85,9 +85,12 @@ export function startPookieRacing() {
   // Characters
   const playerChar = createBaby({
     name: 'Pookie',
-    onesieColor: 0xff6b52,
-    skinColor: 0xf8ccb0,
+    onesieColor: 0xff7866,
+    skinColor: 0xf8cfb2,
     hairColor: 0x3b2314,
+    eyeColor: 0x3b2416,
+    hairStyle: 'swoop',
+    pattern: 'stars',
     isPlayer: true
   });
   scene.add(playerChar.root);
@@ -98,6 +101,9 @@ export function startPookieRacing() {
       onesieColor: r.onesieColor,
       skinColor: r.skinColor,
       hairColor: r.hairColor,
+      eyeColor: r.eyeColor,
+      hairStyle: r.hairStyle,
+      pattern: r.pattern,
       isPlayer: false
     });
     scene.add(ch.root);
@@ -195,24 +201,25 @@ export function startPookieRacing() {
     playerChar.setTierVisual(0, false);
     playerChar.root.position.set(player.x, 0, 0);
 
-    beastZ = -13.5;
+    beastZ = -7.2;
     beastChar.root.position.set(0, 0, beastZ);
 
     const rng = createRng(URL_FLAGS.seed + currentRoomId * 31);
     const startOffsets = [
-      { lane: 0, z: -1.6 },
-      { lane: 2, z: -1.2 },
-      { lane: 0, z: -3.2 },
-      { lane: 2, z: -2.8 }
+      { lane: 0, z: -0.7, x: -1.75 },
+      { lane: 2, z: -0.7, x: 1.75 },
+      { lane: 0, z: -1.8, x: -2.95 },
+      { lane: 2, z: -1.8, x: 2.95 }
     ];
     rivals = rivalChars.map((rc, i) => {
       const st = startOffsets[i];
+      const sx = st.x !== undefined ? st.x : LANE_X[st.lane];
       rc.char.setTierVisual(0, false);
-      rc.char.root.position.set(LANE_X[st.lane], 0, st.z);
+      rc.char.root.position.set(sx, 0, st.z);
       return {
         ...rc,
         lane: st.lane,
-        x: LANE_X[st.lane],
+        x: sx,
         z: st.z,
         tier: 0,
         speed: TIERS[0].speed,
@@ -327,9 +334,9 @@ export function startPookieRacing() {
     renderer.shadowMap.enabled = SWITCHES.shadows;
     sunLight.castShadow = SWITCHES.shadows;
     scene.environment = SWITCHES.sky ? currentEnvMap : null;
-    playerChar.skinMat.emissiveIntensity = SWITCHES.pbr ? 0.18 : 0.0;
+    if (playerChar.skinMat) playerChar.skinMat.emissiveIntensity = SWITCHES.pbr ? 0.10 : 0.0;
     rivalChars.forEach((rc) => {
-      rc.char.skinMat.emissiveIntensity = SWITCHES.pbr ? 0.18 : 0.0;
+      if (rc.char.skinMat) rc.char.skinMat.emissiveIntensity = SWITCHES.pbr ? 0.10 : 0.0;
     });
     if (currentWorld) currentWorld.syncSwitches();
     post.syncSwitches();
@@ -692,12 +699,12 @@ export function startPookieRacing() {
       // Position player right into Mother's warm hug on the sunlit rug!
       player.x = 0;
       player.y = 0;
-      player.z = currentWorld.finishZ + 5.35;
+      player.z = currentWorld.finishZ + 5.42;
       player.crying = false;
       playerChar.setTierVisual(0, false);
       playerChar.root.position.set(0, 0, player.z);
 
-      particles.burstConfetti(0, 2.5, currentWorld.finishZ + 5.6, 130);
+      particles.burstConfetti(0, 2.0, currentWorld.finishZ + 5.7, 110);
 
       ui.showFinish({
         place: finishPlace,
@@ -772,9 +779,10 @@ export function startPookieRacing() {
     }
 
     // Update character animations
-    playerChar.updateAnim(animTime, player.speed, player.tier, player.crying, mode === 'hug', player.turboTimer > 0, player.y);
+    const pAnimSpeed = mode === 'menu' ? 0 : player.speed;
+    playerChar.updateAnim(animTime, pAnimSpeed, player.tier, player.crying, mode === 'hug', player.turboTimer > 0, player.y);
     for (const rv of rivals) {
-      rv.char.updateAnim(animTime, rv.speed, rv.tier, false, false, false);
+      rv.char.updateAnim(animTime, mode === 'menu' ? 0 : rv.speed, rv.tier, false, false, false);
     }
     beastChar.updateAnim(animTime);
     motherChar.updateAnim(animTime, mode === 'hug');
@@ -787,19 +795,22 @@ export function startPookieRacing() {
 
     // Camera choreography
     if (mode === 'menu') {
-      const orbitA = Math.sin(animTime * 0.35) * 0.35;
-      camera.position.set(Math.sin(orbitA) * 4.2, 1.75, 5.6);
-      camera.lookAt(0, 1.05, -2.5);
-      camera.fov += (50 - camera.fov) * 0.08;
+      const orbitA = Math.sin(animTime * 0.35) * 0.22;
+      camera.position.set(Math.sin(orbitA) * 3.4, 1.52, 4.35);
+      camera.lookAt(0, 0.92, -2.2);
+      camera.fov += (48 - camera.fov) * 0.08;
       camera.updateProjectionMatrix();
     } else if (mode === 'hug') {
-      const a = 0.62 + Math.sin(animTime * 0.4) * 0.22;
-      const cz = currentWorld.finishZ + 5.65;
-      camera.position.set(Math.sin(a) * 4.2, 1.85, cz - Math.cos(a) * 4.2);
-      camera.lookAt(0, 1.35, cz);
+      // Intimate golden-lit side-3/4 portrait close-up showing BOTH Mom's smiling face & Pookie's joyful embrace!
+      const a = 1.42 + Math.sin(animTime * 0.4) * 0.12;
+      const cz = currentWorld.finishZ + 5.70;
+      camera.position.set(Math.sin(a) * 2.55, 1.36, cz - Math.cos(a) * 2.55);
+      camera.lookAt(0, 0.98, cz);
+      camera.fov += (44 - camera.fov) * 0.12;
+      camera.updateProjectionMatrix();
       // Continuous celebration sparkles
       if (Math.random() < rawDt * 4) {
-        particles.burstConfetti(0, 3.2, cz, 8);
+        particles.burstConfetti(0, 2.1, cz, 8);
       }
     } else {
       // Dynamic chase camera with speed FOV kick & subtle bonk shake
@@ -807,14 +818,14 @@ export function startPookieRacing() {
       const sx = (Math.random() - 0.5) * camShake;
       const sy = (Math.random() - 0.5) * camShake;
       if (player.crying) {
-        // Dramatic front-3/4 camera: shows crying baby's face + looming Crumble Beast right behind!
-        const targetCamX = player.x + 2.6 + sx;
-        const targetCamY = 2.15 + sy;
-        const targetCamZ = player.z + 4.9;
+        // Dramatic close front-3/4 camera: shows sitting crying baby's face + sculpted Crumble Beast behind!
+        const targetCamX = player.x + 1.85 + sx;
+        const targetCamY = 1.62 + sy;
+        const targetCamZ = player.z + 3.65;
         camera.position.x += (targetCamX - camera.position.x) * Math.min(1, rawDt * 12);
         camera.position.y += (targetCamY - camera.position.y) * Math.min(1, rawDt * 12);
         camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, rawDt * 12);
-        camera.lookAt(player.x * 0.4, 1.18, player.z - 2.3);
+        camera.lookAt(player.x * 0.45 - 0.15, 0.96, player.z - 1.8);
       } else {
         // Cinematic low dynamic chase camera!
         const targetCamX = player.x * 0.62 + sx;
@@ -877,8 +888,8 @@ export function startPookieRacing() {
       beastZ = player.z - 4.6;
       beastChar.root.position.set(-0.35, 0, beastZ);
       triggerCrying('Missed rewards! Feed Pookie!');
-      camera.position.set(player.x + 2.6, 2.15, player.z + 4.9);
-      camera.lookAt(player.x * 0.4, 1.18, player.z - 2.3);
+      camera.position.set(player.x + 1.85, 1.62, player.z + 3.65);
+      camera.lookAt(player.x * 0.45 - 0.15, 0.96, player.z - 1.8);
     },
     waitForAssets: () => modelsPromise,
     triggerHug: () => {

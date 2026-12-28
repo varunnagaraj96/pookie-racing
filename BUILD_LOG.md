@@ -233,3 +233,42 @@ After reviewing v2 honestly at ~5/10 (corridor feel, flat lighting, box/blob toy
 
 ### Ready-to-Paste Claude Code Prompt (v3 Overhaul)
 > Upgrade Pookie Racing to a Toy Story / Micro Machines baby's-eye world by adding `src/models.js` (`GLTFLoader` + `SkeletonUtils`) to load 12 Poly Haven CC0 1K glTF models (giant `WoodenTable_01`, `WoodenChair_01`, `Sofa_01`, `Rockingchair_01`, `Shelf_01`, `potted_plant_01`, `carved_wooden_elephant`, `food_apple_01`, `WetFloorSign_01`, `garden_gnome`, `book_encyclopedia_set_01`, `hanging_picture_frame_01`), Khronos `ToyCar.glb` (strip `Fabric` pedestal) & `Duck.glb`, and Three.js `Michelle.glb` as a real rigged humanoid Mother posed from her `TPose` skeleton. Widen rooms with architectural doorway archways, embossed damask wallpaper, wainscoting, woven rugs, feathered GLSL volumetric sun shafts, engraved wooden alphabet blocks, rainbow stacking rings, embossed metallic gold disc coins, and fluttering paper-strip confetti. Remove the baby/mother halo rings, sculpt a readable back-view baby with multi-curl hair, ears, star romper patch, and 2-segment diagonal crawl limbs, hide the race HUD during Mother's Hug, and fix the `0.0s` finish timer.
+
+
+---
+
+## v4 Upgrade — Natural FirstCry / CoComelon-Inspired Characters & Sun-Drenched Home Polish (2026-12-28)
+
+### Goal & Inspiration
+- **User direction**: Draw inspiration from FirstCry and Johnson & Johnson baby imagery plus CoComelon / Baby Shark toddler styling to build naturally adorable, original characters and a warmer, brighter, lived-in home environment.
+- **Originality**: All characters, hairstyles, outfits, wall illustrations, and the Crumble Beast are 100% original (zero trademarked characters).
+
+### Character Upgrades (`src/characters.js`, `src/textures.js`, `src/config.js`)
+1. **Sculpted Toddler Anatomy & Warm SSS Skin Shader**:
+   - Replaced primitive glued-on cheek spheres and grape-cluster hair balls with a custom vertex-sculpted high-res toddler head (`getSculptedBabyHeadGeo`: smooth Gaussian cheek fullness, domed forehead, subtle eye sockets, rounded chin) and soft pear-shaped chubby torso (`getSculptedBabyTorsoGeo`).
+   - Added a custom `MeshPhysicalMaterial` + `onBeforeCompile` warm subsurface-scattering wrap-glow (`makeWarmSkinMat`) paired with painted rosy-cheek/nose-tip skin maps (`makeBabyFaceTexture`).
+2. **Real 3D Layered Pixar/CoComelon Eyes + Natural Blinking**:
+   - Built each eye with warm off-white sclera, 3D colored iris dome, deep black pupil dome, dual crisp white window catchlights, curved dark eyelash rims, and articulated upper/lower eyelids that blink every ~3.4s, squint happily during giggles/hugs, and scrunch shut when crying.
+3. **5 Distinct Natural Hairstyles & FirstCry Knit Rompers**:
+   - Sculpted smooth hair caps with open toddler foreheads + tapered Bézier `TubeGeometry` hair locks: Pookie (swoopy front curl), Golu (side part), Mishi (pigtails + pastel satin bows), Chintu (fluffy curls + cowlick), Zoya (bob + knotted pastel headband).
+   - Added procedural knit romper fabrics (`makeRomperFabricTexture`: stars, stripes, hearts, dots), scalloped cream bibs, rear romper pockets, gathered cloth diapers, socks, and rounded knit booties.
+4. **Lively Toddler Animations**:
+   - Menu: seated adorably on a pastel circular playmat, bouncing, blinking, and waving.
+   - Crawl (Tier 0): 4-point alternating crawl cycle with head lifted and diaper wiggle.
+   - Crying: vehicle hides cleanly so the baby sits unobstructed on the floor with splayed legs, arms rubbing eyes, open trembling WAAAH mouth (with tongue & tiny baby teeth), and animated glistening 3D teardrops.
+5. **Warm Sculpted Mother & Intimate Hug Finale**:
+   - Replaced the dark-top headphones Mixamo `Michelle.glb` with an original sculpted Pixar-style Mother (warm SSS skin, chestnut hair waves & low maternal bun, pearl stud earrings, butter-cream knit cardigan over a peach-blush linen dress).
+   - Articulated kneeling + open-arms + tender embrace rig, framed by a warm side-3/4 close-up portrait camera (`src/game.js`) so both Mom's smiling face and Pookie's joyful hug are clearly visible above the victory card.
+6. **Clean Sculpted Crumble Beast**:
+   - Replaced the noisy orange sphere with a sculpted pear-shaped cookie-dough monster (`getSculptedBeastBodyGeo`), smooth painterly golden-brown baked dough texture (`makeCookieDoughTexture`, zero harsh noise), 20 embedded 3D glossy dark-chocolate chunks, expressive cartoon eyes & furrowed brows, chomping mouth with tongue & cookie teeth, chunky 3-fingered dough arms, and waddling cookie feet.
+
+### Environment & Performance Polish (`src/world.js`, `src/textures.js`, `src/config.js`, `src/game.js`)
+- **Sun-Drenched FirstCry / J&J Lighting & Materials**: Raised ACES Filmic exposure to `1.06`, brightened warm hemisphere fill, added `makeHoneyOakTexture` (bright Scandinavian honey-oak planks paired with Poly Haven `wood_nor.jpg` & `wood_arm.jpg`), and lifted walls to creamy sunlit pastels.
+- **Pleated Sheer Curtains & Sky-Backed Windows**: Replaced rigid white cylinders with custom sinusoidal pleated sheer curtains (`getPleatedCurtainGeo` + `makeSheerCurtainTexture`), brass curtain rods, and bright sky/cloud/garden window backdrops (`makeWindowBackdropTexture`).
+- **Custom Room-Specific Hero Furniture**: Removed dark gothic chairs/tables; added wooden baby cribs with hanging pastel mobiles (Nursery), pastel-sage kitchen cabinets with butcher-block counters & fruit bowls (Kitchen), stocked pastel toy shelves with wooden ledges (Toy Store), festive pastel pennant bunting, framed original storybook nursery art (`makeNurseryArtTexture`), and leafy 3D trees, flowerbeds & fluffy 3D clouds (Backyard).
+- **Gameplay & Performance Fixes**: Fixed missing `x`, `collected`, `hit`, and `tierTarget` fields on track entities so all coins, gates, hurdles, and candies collide cleanly; fixed `ToyCar.glb` forward orientation; shared custom furniture materials and capped `ToyCar.glb` backdrop clones to boost headless FPS to 43–60 FPS in Nursery/Kitchen/Backyard.
+
+### Assets & Licenses
+- **Poly Haven** (CC0 1.0 Public Domain): HDRIs (`interior.hdr`, `outdoor.hdr`), PBR textures (wood/kitchen/terrazzo/patio/grass/rug/plush/wall/wallpaper), and 3D props (`Sofa_01`, `Rockingchair_01`, `potted_plant_01`, `carved_wooden_elephant`, `food_apple_01`, `WetFloorSign_01`, `garden_gnome`, `book_encyclopedia_set_01`).
+- **Khronos glTF Sample Assets** (CC0 / CC-BY 4.0): `Duck.glb`, `ToyCar.glb`.
+- **Original v4 Procedural Assets** (MIT / Project-owned): All sculpted baby meshes, Mother rig, Crumble Beast, custom room furniture (cribs, kitchen cabinets, toy shelves, trees, bunting, pleated curtains), and canvas PBR textures.
