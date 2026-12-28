@@ -6,7 +6,8 @@ import {
   makeBabyFaceTexture,
   makeIrisTexture,
   makeRomperFabricTexture,
-  makeCookieDoughTexture
+  makeCookieDoughTexture,
+  makeBibTexture
 } from './textures.js';
 import { cloneModelScaled, loadModel } from './models.js';
 
@@ -236,14 +237,18 @@ function createExpressiveEye(eyeColor, skinMat, hairMat, side = 1) {
   upperLidPivot.add(upperLid);
 
   // Delicate curved lash line along upper eyelid rim
+  // Inner (nose-side) end is higher than the outer end, so the lash never reads as an angry brow.
   const lashCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.066, 0.002, 0.044),
-    new THREE.Vector3(0, 0.012, 0.080),
-    new THREE.Vector3(0.066, 0.002, 0.044)
+    new THREE.Vector3(-0.058 * side, 0.030, 0.050),
+    new THREE.Vector3(-0.020 * side, 0.026, 0.076),
+    new THREE.Vector3(0.018 * side, 0.016, 0.074),
+    new THREE.Vector3(0.060 * side, 0.002, 0.048)
   ]);
   const lashMat = new THREE.MeshStandardMaterial({ color: 0x2a1a12, roughness: 0.7 });
-  const lash = new THREE.Mesh(new THREE.TubeGeometry(lashCurve, 12, 0.006, 6, false), lashMat);
-  upperLidPivot.add(lash);
+  const lash = new THREE.Mesh(new THREE.TubeGeometry(lashCurve, 12, 0.0055, 6, false), lashMat);
+  eyeRoot.add(lash);
+  lash.position.set(0, 0.028, 0.012);
+  lash.visible = false;
 
   // Default open upper eyelid angle (tilted back so big eyes shine)
   upperLidPivot.rotation.x = -0.62;
@@ -258,16 +263,34 @@ function createExpressiveEye(eyeColor, skinMat, hairMat, side = 1) {
   eyeRoot.add(lowerLidPivot);
 
   // Soft curved eyebrow
+  // Soft, raised, gently arched happy brow. First point is the inner (nose) end.
+  // Inner end sits slightly higher than the outer end so the brow never angles down toward the nose.
   const browCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.046 * side, 0.0, 0.0),
-    new THREE.Vector3(0, 0.016, 0.010),
-    new THREE.Vector3(0.048 * side, -0.004, -0.006)
+    new THREE.Vector3(-0.044 * side, 0.010, 0.0),
+    new THREE.Vector3(-0.010 * side, 0.030, 0.008),
+    new THREE.Vector3(0.022 * side, 0.028, 0.006),
+    new THREE.Vector3(0.050 * side, 0.006, -0.004)
   ]);
-  const brow = new THREE.Mesh(new THREE.TubeGeometry(browCurve, 10, 0.010, 6, false), hairMat);
-  brow.position.set(0, 0.095, 0.056);
+  const brow = new THREE.Mesh(new THREE.TubeGeometry(browCurve, 14, 0.0085, 6, false), hairMat);
+  brow.position.set(0, 0.056, 0.092);
   eyeRoot.add(brow);
 
-  return { eyeRoot, upperLidPivot, lowerLidPivot, brow };
+  // Happy closed-eye crescent (upward arch), hidden unless a joyful closed-eye smile is requested
+  const crescentCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.058, -0.010, 0.062),
+    new THREE.Vector3(-0.028, 0.018, 0.078),
+    new THREE.Vector3(0.0, 0.028, 0.082),
+    new THREE.Vector3(0.028, 0.018, 0.078),
+    new THREE.Vector3(0.058, -0.010, 0.062)
+  ]);
+  const happyCrescent = new THREE.Mesh(
+    new THREE.TubeGeometry(crescentCurve, 16, 0.009, 6, false),
+    new THREE.MeshStandardMaterial({ color: 0x3a2418, roughness: 0.55 })
+  );
+  happyCrescent.visible = false;
+  eyeRoot.add(happyCrescent);
+
+  return { eyeRoot, upperLidPivot, lowerLidPivot, brow, happyCrescent, sclera, irisMesh, pupilMesh, catchBig, catchSmall, lash };
 }
 
 /**
@@ -283,7 +306,7 @@ function buildBabyHair(style, hairMat, accentColor) {
     let x = cp.getX(i), y = cp.getY(i), z = cp.getZ(i);
     // Lift front hairline cleanly above eyebrows, keep back cozy & rounded
     if (z > 0.02) {
-      y += z * 0.42;
+      y += z * 0.80;
       z *= 0.95;
     } else if (z < -0.04) {
       y -= (-z) * 0.18;
@@ -468,10 +491,23 @@ export function createBaby({
   torsoGroup.add(torso);
 
   // Soft cream FirstCry scalloped baby bib on front + Peter-Pan collar
+  const bibPalettes = [
+    ['#ffd7e4', '#f0a8c0', '#e27f9d'],
+    ['#d9f0e4', '#9fd4bc', '#6fb89a'],
+    ['#ffe6c9', '#f0c48a', '#e0a45e'],
+    ['#dde7ff', '#a9bdf0', '#7f97dc'],
+    ['#f1ddff', '#d0aee8', '#b488d4'],
+    ['#fff1c9', '#efd48a', '#dcb85a']
+  ];
+  const bibPal = bibPalettes[name.charCodeAt(0) % bibPalettes.length];
+  const bibMap = makeBibTexture(bibPal[0], bibPal[1], bibPal[2]);
   const bibMat = new THREE.MeshPhysicalMaterial({
-    color: 0xfff9f0,
-    roughness: 0.78,
-    sheen: 0.55
+    color: 0xffffff,
+    map: bibMap,
+    roughness: 0.82,
+    sheen: 0.7,
+    sheenRoughness: 0.6,
+    sheenColor: new THREE.Color(bibPal[0])
   });
   const collar = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.036, 10, 24), bibMat);
   collar.rotation.x = Math.PI / 2;
@@ -482,6 +518,20 @@ export function createBaby({
   bibFront.scale.set(0.84, 0.78, 0.30);
   bibFront.position.set(0, 0.135, 0.228);
   torsoGroup.add(bibFront);
+
+  const bibDecal = new THREE.Mesh(
+    new THREE.CircleGeometry(0.092, 28),
+    new THREE.MeshPhysicalMaterial({
+      map: bibMap,
+      transparent: true,
+      roughness: 0.84,
+      sheen: 0.55,
+      depthWrite: false
+    })
+  );
+  bibDecal.position.set(0, 0.128, 0.276);
+  bibDecal.scale.set(1.0, 0.92, 1);
+  torsoGroup.add(bibDecal);
 
   // Soft chubby toddler neck bridging collar smoothly into head (no bobblehead gap!)
   const babyNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.138, 0.15, 16), skinMat);
@@ -1001,8 +1051,11 @@ export function createBaby({
       rightEye.upperLidPivot.rotation.x = -0.62 + blinkAmt * 0.72;
       leftEye.lowerLidPivot.rotation.x = 0.40;
       rightEye.lowerLidPivot.rotation.x = 0.40;
-      leftEye.brow.rotation.z = -0.12;
-      rightEye.brow.rotation.z = 0.12;
+      // Raised happy brows: inner ends lifted, never angled down toward the nose
+      leftEye.brow.rotation.z = 0.04;
+      rightEye.brow.rotation.z = -0.04;
+      leftEye.brow.position.y = 0.058;
+      rightEye.brow.position.y = 0.058;
 
       // Big blissful warm Pixar smile (sweet & loving, not surprised!)
       smileMesh.visible = true;
@@ -1012,8 +1065,9 @@ export function createBaby({
       // Both arms warmly embracing Mom (right arm around Mom's shoulder, left arm hugging Mom's hand/arm!)
       rightArm.shoulder.rotation.set(-1.12, 0.22, 0.72);
       rightArm.elbow.rotation.set(-0.62, 0, -0.35);
-      leftArm.shoulder.rotation.set(-0.48, -0.18, -0.68 + Math.sin(t * 3.0) * 0.08);
-      leftArm.elbow.rotation.set(-0.42, 0, 0.25);
+      // Outer arm relaxed down by the side during the hug (not sticking out)
+      leftArm.shoulder.rotation.set(-0.15, 0, -0.18);
+      leftArm.elbow.rotation.set(-0.25, 0, 0.05);
 
       // Cute relaxed seated/cradled legs
       leftLeg.hip.rotation.set(-0.95, 0, -0.22);
@@ -1028,8 +1082,11 @@ export function createBaby({
     rightEye.upperLidPivot.rotation.x = -0.62 + blinkAmt * 0.78;
     leftEye.lowerLidPivot.rotation.x = 0.56;
     rightEye.lowerLidPivot.rotation.x = 0.56;
-    leftEye.brow.rotation.z = -0.08;
-    rightEye.brow.rotation.z = 0.08;
+    // Soft raised happy brows (inner ends gently lifted)
+    leftEye.brow.rotation.z = 0.06;
+    rightEye.brow.rotation.z = -0.06;
+    leftEye.brow.position.y = 0.056;
+    rightEye.brow.position.y = 0.056;
 
     const laughing = speed > 10.5 || turbo;
     smileMesh.scale.set(1, 1, 1);
@@ -1258,10 +1315,10 @@ export function createCrumbleBeast() {
     spec.position.set(-s * 0.07, 0.06, 0.28);
     eg.add(spec);
 
-    // Chunky doughy eyebrow angled playfully grumpy
-    const brow = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.13, 0.14, 4, 0.05), browMat);
-    brow.position.set(0, 0.34, 0.12);
-    brow.rotation.z = -s * 0.26;
+    // Soft friendly brows, outer ends slightly lower, never an angry furrow toward the nose
+    const brow = new THREE.Mesh(new RoundedBoxGeometry(0.42, 0.10, 0.12, 4, 0.05), browMat);
+    brow.position.set(0, 0.38, 0.12);
+    brow.rotation.z = -s * 0.16;
     eg.add(brow);
 
     bodyPivot.add(eg);
@@ -1585,17 +1642,47 @@ export function createMother() {
   headPivot.add(momNose);
 
   // Warm tender maternal smile (fuller & clearer in front-3/4 portrait)
-  const momSmileCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.072, 0.018, -0.015),
-    new THREE.Vector3(-0.032, -0.010, 0.008),
-    new THREE.Vector3(0.0, -0.016, 0.014),
-    new THREE.Vector3(0.032, -0.010, 0.008),
-    new THREE.Vector3(0.072, 0.018, -0.015)
-  ]);
-  const momLipMat = new THREE.MeshStandardMaterial({ color: 0xd65d6c, roughness: 0.38 });
-  const momSmile = new THREE.Mesh(new THREE.TubeGeometry(momSmileCurve, 16, 0.013, 8, false), momLipMat);
-  momSmile.position.set(0, -0.104, 0.218);
+  // Warm, open, gentle symmetric smile (never a one-sided smirk)
+  const momLipMat = new THREE.MeshStandardMaterial({ color: 0xd45d6e, roughness: 0.40 });
+  const momSmileShape = new THREE.Shape();
+  momSmileShape.moveTo(-0.062, 0.012);
+  momSmileShape.quadraticCurveTo(-0.030, -0.006, 0.0, -0.008);
+  momSmileShape.quadraticCurveTo(0.030, -0.006, 0.062, 0.012);
+  momSmileShape.quadraticCurveTo(0.034, -0.046, 0.0, -0.050);
+  momSmileShape.quadraticCurveTo(-0.034, -0.046, -0.062, 0.012);
+  const momSmile = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(momSmileShape, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.003, bevelSegments: 2 }),
+    new THREE.MeshStandardMaterial({ color: 0x8d3044, roughness: 0.55 })
+  );
+  momSmile.position.set(0, -0.100, 0.214);
   headPivot.add(momSmile);
+
+  const momTeeth = new THREE.Mesh(
+    new RoundedBoxGeometry(0.070, 0.016, 0.010, 2, 0.004),
+    new THREE.MeshStandardMaterial({ color: 0xfffaf4, roughness: 0.28 })
+  );
+  momTeeth.position.set(0, -0.096, 0.228);
+  headPivot.add(momTeeth);
+
+  const momUpperLip = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.064, 0.012, 0.0),
+    new THREE.Vector3(-0.030, -0.004, 0.006),
+    new THREE.Vector3(0.0, -0.006, 0.008),
+    new THREE.Vector3(0.030, -0.004, 0.006),
+    new THREE.Vector3(0.064, 0.012, 0.0)
+  ]), 16, 0.0075, 6, false), momLipMat);
+  momUpperLip.position.set(0, -0.100, 0.226);
+  headPivot.add(momUpperLip);
+
+  const momLowerLip = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.058, 0.006, 0.0),
+    new THREE.Vector3(-0.028, -0.040, 0.004),
+    new THREE.Vector3(0.0, -0.048, 0.006),
+    new THREE.Vector3(0.028, -0.040, 0.004),
+    new THREE.Vector3(0.058, 0.006, 0.0)
+  ]), 16, 0.0085, 6, false), momLipMat);
+  momLowerLip.position.set(0, -0.100, 0.226);
+  headPivot.add(momLowerLip);
 
   // ---- ARTICULATED EMBRACING ARMS WITH SCULPTED HANDS ----
   const momFingerGeo = new THREE.CapsuleGeometry(0.013, 0.032, 6, 8);
@@ -1645,30 +1732,74 @@ export function createMother() {
   const mRightArm = makeMomArm(1);
   spinePivot.add(mLeftArm.sh, mRightArm.sh);
 
+  // Hug wrap: a curved arm that travels behind the baby and rests a hand on the far side.
+  const hugWrap = new THREE.Group();
+  hugWrap.name = 'momHugWrap';
+  hugWrap.visible = false;
+  root.add(hugWrap);
+  const wrapPts = [
+    new THREE.Vector3(0.327, 1.13, -0.046),
+    new THREE.Vector3(0.458, 1.06, 0.238),
+    new THREE.Vector3(0.749, 1.04, 0.298),
+    new THREE.Vector3(1.024, 1.06, 0.098),
+    new THREE.Vector3(1.143, 1.06, -0.201),
+    new THREE.Vector3(1.087, 1.02, -0.456),
+    new THREE.Vector3(1.031, 0.98, -0.569),
+  ];
+  const wrapCurve = new THREE.CatmullRomCurve3(wrapPts);
+  const wrapUpper = new THREE.Mesh(new THREE.TubeGeometry(wrapCurve, 28, 0.062, 10, false), cardiganMat);
+  wrapUpper.castShadow = true;
+  hugWrap.add(wrapUpper);
+  const wrapHand = new THREE.Group();
+  wrapHand.position.copy(wrapPts[wrapPts.length - 1]);
+  const wrapPalm = new THREE.Mesh(new THREE.SphereGeometry(0.058, 14, 12), skinMat);
+  wrapPalm.scale.set(1.05, 0.72, 0.85);
+  wrapHand.add(wrapPalm);
+  for (let fi = 0; fi < 4; fi++) {
+    const f = new THREE.Mesh(new THREE.CapsuleGeometry(0.013, 0.034, 5, 8), skinMat);
+    f.position.set(0.02, -0.01, -0.03 + fi * 0.02);
+    f.rotation.z = 1.15;
+    wrapHand.add(f);
+  }
+  hugWrap.add(wrapHand);
+
   function updateAnim(t, hugging = false) {
     const sway = Math.sin(t * 2.0) * 0.025;
     const blinkCycle = (t + 1.1) % 3.8;
     const blinkAmt = blinkCycle > 3.64 ? Math.sin(((blinkCycle - 3.64) / 0.16) * Math.PI) : 0;
+
+    hugWrap.visible = !!hugging;
+    mLeftArm.sh.visible = !hugging;
 
     if (hugging) {
       // Tender warm cheek-to-cheek embrace: Mom leans gently toward Baby (local -X = world +X) with face clearly open to camera!
       spinePivot.rotation.set(0.12 + Math.sin(t * 2.2) * 0.02, -0.05, 0.08 + sway);
       headPivot.rotation.set(0.04, -0.06, 0.12 + sway);
 
-      // Warm, glowing, open joyful maternal eyes (NOT closed!)
-      mLeftEye.upperLidPivot.rotation.x = -0.60 + blinkAmt * 0.72;
-      mRightEye.upperLidPivot.rotation.x = -0.60 + blinkAmt * 0.72;
-      mLeftEye.lowerLidPivot.rotation.x = 0.44;
-      mRightEye.lowerLidPivot.rotation.x = 0.44;
-      mLeftEye.brow.rotation.z = -0.10;
-      mRightEye.brow.rotation.z = 0.10;
+      // Joyful closed happy crescents for the hug
+      for (const eye of [mLeftEye, mRightEye]) {
+        eye.upperLidPivot.rotation.x = 0.02;
+        eye.lowerLidPivot.rotation.x = 0.10;
+        eye.happyCrescent.visible = true;
+        eye.sclera.visible = false;
+        eye.irisMesh.visible = false;
+        eye.pupilMesh.visible = false;
+        eye.catchBig.visible = false;
+        eye.catchSmall.visible = false;
+        eye.lash.visible = false;
+      }
+      // Soft raised, gently arched happy brows
+      mLeftEye.brow.rotation.z = 0.08;
+      mRightEye.brow.rotation.z = -0.08;
+      mLeftEye.brow.position.y = 0.118;
+      mRightEye.brow.position.y = 0.118;
 
-      // Left arm (local -X, Baby's side) wraps gently behind/around Baby's shoulder;
-      // Right arm (local +X, outer side) reaches warmly across front to cradle Baby!
-      mLeftArm.sh.rotation.set(-0.82, 0.18, -0.58);
-      mLeftArm.el.rotation.set(-0.72, 0, 0.58);
-      mRightArm.sh.rotation.set(-1.12, -0.52, -0.14);
-      mRightArm.el.rotation.set(-0.62, 0, -0.62);
+      // Arms travel behind the baby (toward +Z, away from the camera) and wrap the back,
+      // so forearms and hands do not cross or sink into the baby's chest.
+      mLeftArm.sh.rotation.set(-0.55, 1.35, -1.35);
+      mLeftArm.el.rotation.set(-0.1, 1.2, 0.0);
+      mRightArm.sh.rotation.set(-0.2, -0.6, 0.35);
+      mRightArm.el.rotation.set(-0.9, 0, 0.0);
     } else {
       // Kneeling warmly with arms open wide welcoming the baby!
       spinePivot.rotation.set(0.14, 0, sway);
@@ -1678,6 +1809,17 @@ export function createMother() {
       mRightEye.upperLidPivot.rotation.x = -0.72 + blinkAmt * 0.88;
       mLeftEye.lowerLidPivot.rotation.x = 0.64;
       mRightEye.lowerLidPivot.rotation.x = 0.64;
+      for (const eye of [mLeftEye, mRightEye]) {
+        eye.happyCrescent.visible = false;
+        eye.sclera.visible = true;
+        eye.irisMesh.visible = true;
+        eye.pupilMesh.visible = true;
+        eye.catchBig.visible = true;
+        eye.catchSmall.visible = true;
+        eye.lash.visible = true;
+      }
+      mLeftEye.brow.rotation.z = 0.05;
+      mRightEye.brow.rotation.z = -0.05;
 
       mLeftArm.sh.rotation.set(-0.85 + Math.sin(t * 2.5) * 0.08, 0.22, -0.68);
       mLeftArm.el.rotation.set(-0.25, 0, 0.15);

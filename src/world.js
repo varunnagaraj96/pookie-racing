@@ -1003,11 +1003,12 @@ export function buildRoomWorld(scene, room, seed = 42) {
 
   const coinFace = getCoinFaceTex();
   const coinRimMat = new THREE.MeshStandardMaterial({
-    color: 0xffc83b, roughness: 0.16, metalness: 0.94, emissive: 0x7a4e00, emissiveIntensity: 0.28
+    color: 0xffe27a, roughness: 0.22, metalness: 0.42, emissive: 0xffc43a, emissiveIntensity: 0.95
   });
   const coinFaceMat = new THREE.MeshStandardMaterial({
-    map: coinFace.map, bumpMap: coinFace.bumpMap, bumpScale: 0.04,
-    roughness: 0.14, metalness: 0.92, emissive: 0x6b4200, emissiveIntensity: 0.25
+    map: coinFace.map, bumpMap: coinFace.bumpMap, bumpScale: 0.03,
+    color: 0xfff1b0, roughness: 0.24, metalness: 0.28, emissive: 0xffcc45, emissiveIntensity: 1.05,
+    emissiveMap: coinFace.map
   });
   const coinGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.09, 24);
   coinGeo.rotateX(Math.PI / 2);

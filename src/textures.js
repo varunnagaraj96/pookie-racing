@@ -958,3 +958,61 @@ export function makeSideRugTexture(kind = 0) {
   _sideRugCache.set(key, tex);
   return tex;
 }
+
+/**
+ * Pastel baby bib: soft tint, piped border, embroidered heart motif, gentle cloth shading.
+ */
+export function makeBibTexture(baseHex = '#ffd9e6', pipeHex = '#f2a7bf', motifHex = '#e889a6') {
+  const key = 'bib:' + baseHex + pipeHex + motifHex;
+  if (canvasCache.has(key)) return canvasCache.get(key);
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+
+  const g = ctx.createRadialGradient(size * 0.42, size * 0.34, 10, size * 0.5, size * 0.55, size * 0.62);
+  g.addColorStop(0, '#fffaf6');
+  g.addColorStop(0.45, baseHex);
+  g.addColorStop(1, pipeHex);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+
+  // Soft cloth shading toward the lower edge
+  const shade = ctx.createLinearGradient(0, 0, 0, size);
+  shade.addColorStop(0, 'rgba(255,255,255,0.18)');
+  shade.addColorStop(0.55, 'rgba(255,255,255,0)');
+  shade.addColorStop(1, 'rgba(120,70,80,0.16)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, size, size);
+
+  // Piped border
+  ctx.strokeStyle = pipeHex;
+  ctx.lineWidth = 16;
+  ctx.beginPath();
+  ctx.arc(size / 2, size * 0.46, size * 0.40, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(size / 2, size * 0.46, size * 0.40, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Embroidered heart motif
+  const hx = size / 2;
+  const hy = size * 0.50;
+  ctx.fillStyle = motifHex;
+  ctx.beginPath();
+  ctx.moveTo(hx, hy + 26);
+  ctx.bezierCurveTo(hx - 46, hy - 2, hx - 28, hy - 40, hx, hy - 16);
+  ctx.bezierCurveTo(hx + 28, hy - 40, hx + 46, hy - 2, hx, hy + 26);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  canvasCache.set(key, map);
+  return map;
+}

@@ -301,3 +301,22 @@ After reviewing v2 honestly at ~5/10 (corridor feel, flat lighting, box/blob toy
 - **Poly Haven** (CC0 1.0 Public Domain): HDRIs, PBR textures, and furniture props.
 - **Khronos glTF Sample Assets** (CC0 / CC-BY 4.0): `Duck.glb`, `ToyCar.glb`.
 - **Original v4.1 Procedural Assets** (MIT / Project-owned): Sculpted baby hand/arm/neck meshes, upgraded Mother hair/hand meshes, window sunlight floor pool & side-rug canvas textures, instanced balls/cushions, and Backyard sky dome.
+
+---
+
+## v4.2 — Faces, Hug, Pickup Culling & Bib Polish (2026-12-28)
+
+### Changes
+1. **Happy faces (`src/characters.js`)**: Baby and Mother brows are now soft, raised and gently arched instead of angling down toward the nose. Lashes were re-curved and attached to the eye root so they no longer read as an angry diagonal. For the hug, Mom's eyes close into happy crescents and her mouth is a warm, open, symmetric smile with teeth and soft lips (no smirk).
+2. **Mother's Hug arms (`src/characters.js`, `src/game.js`)**: During the hug, Mom's near arm is replaced by a dedicated wrap arm (`momHugWrap`, a tapered tube along a curve behind the baby, ending in a sculpted hand) that comes around from behind and rests on the baby's outer shoulder. Mom is shifted slightly so the arm passes behind the baby instead of through it. Pookie's outer arm is lowered so it no longer sticks out sideways.
+3. **Crawl pickups (`src/game.js`, `src/world.js`)**: Coins, gates and candies are hidden when they are within ~7 m of the camera along the view direction (or within 6.6 m in distance), so no pickup fills the near foreground. Coins are now bright gold with an emissive glow instead of dark brown.
+4. **Menu bibs (`src/textures.js`, `src/characters.js`)**: Bibs use a new canvas texture with a subtle pastel tint, coloured piping, an embroidered motif and soft shading, replacing the flat white look.
+
+### Verification
+- 7 screenshots in `/workspace/pookie-racing-shots/v4.2/` (0 console errors, 0 page errors).
+- `scripts/e2e-v4.mjs`: desktop and mobile both pass with 0 errors.
+- Temporary debug scripts and hooks were removed before committing.
+
+### Known gaps
+- In the hug, only Mom's far-side arm visibly wraps; her other arm hangs at her side, so the embrace reads as one-armed. The result card covers the lower bodies.
+- The hug finale still uses the front portrait framing, so the wrap arm is mostly hidden behind the baby.

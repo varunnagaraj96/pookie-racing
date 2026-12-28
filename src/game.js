@@ -50,6 +50,7 @@ export function startPookieRacing() {
   renderer.toneMappingExposure = 1.06;
 
   const scene = new THREE.Scene();
+  const _pickupFwd = new THREE.Vector3();
   const camera = new THREE.PerspectiveCamera(56, 16 / 9, 0.2, 220);
 
   // Primary directional sun light (tightly fitted shadow frustum follows player!)
@@ -700,7 +701,7 @@ export function startPookieRacing() {
 
       // Position Mom (right) & Pookie (left) side-by-side cheek-to-cheek at nearly equal Z so BOTH smiling faces are 100% clear!
       const hugCenterZ = currentWorld.finishZ + 5.82;
-      motherChar.root.position.set(-0.34, 0, hugCenterZ + 0.04);
+      motherChar.root.position.set(-0.40, 0, hugCenterZ + 0.34);
       motherChar.root.rotation.set(0, -0.14, 0);
 
       player.x = 0.30;
@@ -849,6 +850,25 @@ export function startPookieRacing() {
       const targetFov = 56 + Math.max(0, (player.speed - 5) * 0.95) + (player.turboTimer > 0 ? 11 : 0);
       camera.fov += (targetFov - camera.fov) * Math.min(1, rawDt * 5);
       camera.updateProjectionMatrix();
+    }
+
+    // Hide pickups that are too close to the camera, after the camera has been placed this frame.
+    if (currentWorld && mode === 'racing') {
+      const hideNearCamera = (mesh, done) => {
+        if (done) { mesh.visible = false; return; }
+        const dx = mesh.position.x - camera.position.x;
+        const dy = mesh.position.y - camera.position.y;
+        const dz = mesh.position.z - camera.position.z;
+        const dist = Math.hypot(dx, dy, dz);
+        camera.getWorldDirection(_pickupFwd);
+        const depth = dx * _pickupFwd.x + dy * _pickupFwd.y + dz * _pickupFwd.z;
+        // Cull pickups in the near foreground. A side-lane coin ~5 m away still filled
+        // the crawl frame, so hide anything closer than ~7 m along the view direction.
+        mesh.visible = depth > 7.0 && dist > 6.6;
+      };
+      for (const c of currentWorld.entities.coins) hideNearCamera(c.mesh, c.collected);
+      for (const gt of currentWorld.entities.gates) hideNearCamera(gt.mesh, gt.collected);
+      for (const cd of currentWorld.entities.candies) hideNearCamera(cd.mesh, cd.hit);
     }
 
     const speedFactor = mode === 'racing'
