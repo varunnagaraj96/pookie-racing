@@ -3,7 +3,19 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { LANE_X, TRACK_WIDTH } from './config.js';
-import { SWITCHES, createRng } from './switches.js';
+import { SWITCHES, IS_MOBILE, createRng } from './switches.js';
+
+// v6 Fast PBR Material helper (avoids expensive MeshPhysicalMaterial uber-shaders on mobile GPUs)
+function makeStdMat(opts = {}) {
+  const {
+    sheen, sheenRoughness, sheenColor,
+    clearcoat, clearcoatRoughness,
+    transmission, ior, thickness, specularIntensity, specularColor,
+    ...stdOpts
+  } = opts;
+  return new THREE.MeshStandardMaterial(stdOpts);
+}
+
 import {
   getFloorSet,
   getWallSet,
@@ -141,8 +153,8 @@ function buildNurseryCrib() {
   const g = new THREE.Group();
   const whiteWood = new THREE.MeshStandardMaterial({ color: 0xfffaf2, roughness: 0.42 });
   const honeyWood = new THREE.MeshStandardMaterial({ color: 0xe6b984, roughness: 0.46 });
-  const mattressMat = new THREE.MeshPhysicalMaterial({ color: 0xdff2ff, roughness: 0.85, sheen: 0.5 });
-  const blanketMat = new THREE.MeshPhysicalMaterial({ color: 0xffc6d0, roughness: 0.85, sheen: 0.6 });
+  const mattressMat = makeStdMat({ color: 0xdff2ff, roughness: 0.85, sheen: 0.5 });
+  const blanketMat = makeStdMat({ color: 0xffc6d0, roughness: 0.85, sheen: 0.6 });
 
   // Corner posts
   for (const sx of [-1.7, 1.7]) {
@@ -209,7 +221,7 @@ const _sharedCabDoorMat = _sharedCabDoorMat;
 const _sharedCounterMat = new THREE.MeshStandardMaterial({ color: 0xf4dec2, roughness: 0.32 });
 const _sharedBrassMat = new THREE.MeshStandardMaterial({ color: 0xe6b84c, metalness: 0.85, roughness: 0.22 });
 const _sharedBowlMat = _sharedBowlMat;
-const _sharedFruitMats = [0xff595e, 0xffca3a, 0x8ac926].map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.28, clearcoat: 0.6 }));
+const _sharedFruitMats = [0xff595e, 0xffca3a, 0x8ac926].map(c => makeStdMat({ color: c, roughness: 0.28, clearcoat: 0.6 }));
 
 function buildKitchenCabinet(width = 4.6) {
   const g = new THREE.Group();
@@ -244,7 +256,7 @@ function buildKitchenCabinet(width = 4.6) {
   // Cheerful pastel kettle / fruit bowl on counter
   const bowl = new THREE.Mesh(
     new THREE.SphereGeometry(0.45, 16, 12, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55),
-    new THREE.MeshPhysicalMaterial({ color: 0xfff8ef, roughness: 0.25, clearcoat: 0.7 })
+    makeStdMat({ color: 0xfff8ef, roughness: 0.25, clearcoat: 0.7 })
   );
   bowl.position.set(0.6, 3.02, 0.1);
   g.add(bowl);
@@ -261,7 +273,7 @@ function buildKitchenCabinet(width = 4.6) {
 const _sharedShelfMat = new THREE.MeshStandardMaterial({ color: 0xfff7ee, roughness: 0.42 });
 const _sharedShelfBackMat = _sharedShelfBackMat;
 const _sharedAwningMat = new THREE.MeshStandardMaterial({ color: 0xff85a1, roughness: 0.55 });
-const _sharedToyMats = [0xff6b8a, 0xffd166, 0x56d8a8, 0x6cb8ff, 0xc084fc, 0xff9f43].map(c => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.3, clearcoat: 0.5 }));
+const _sharedToyMats = [0xff6b8a, 0xffd166, 0x56d8a8, 0x6cb8ff, 0xc084fc, 0xff9f43].map(c => makeStdMat({ color: c, roughness: 0.3, clearcoat: 0.5 }));
 
 const _shelfUnitGeo = new RoundedBoxGeometry(3.6, 5.1, 1.15, 2, 0.04);
 const _shelfAwningGeo = new RoundedBoxGeometry(3.85, 0.44, 1.52, 2, 0.08);
@@ -359,6 +371,21 @@ function buildPennantBunting(spanWidth, yHeight, colors) {
 export function buildRoomWorld(scene, room, seed = 42) {
   const rand = createRng(seed + room.id * 997);
   const group = new THREE.Group();
+  // v6 Z-Chunk Distance Culling (bucket corridor decor into 32m chunks so GPU only draws ~105m around player!)
+  const CHUNK_SIZE = 32;
+  const chunks = new Map();
+  function getChunk(z) {
+    const key = Math.floor(z / CHUNK_SIZE);
+    let ch = chunks.get(key);
+    if (!ch) {
+      ch = new THREE.Group();
+      ch.userData.zMin = key * CHUNK_SIZE;
+      ch.userData.zMax = (key + 1) * CHUNK_SIZE;
+      chunks.set(key, ch);
+      group.add(ch);
+    }
+    return ch;
+  }
   group.name = `room_${room.id}`;
   scene.add(group);
 
@@ -421,7 +448,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
   }[room.floorType] || { color: 0xffe4c4, emissive: 0x452d18, emissiveIntensity: 0.25, roughness: 0.38, clearcoat: 0.25 };
 
   const floorAlbedo = room.floorType === 'oak' ? makeHoneyOakTexture(len + 80) : floorSet.map;
-  const floorMat = new THREE.MeshPhysicalMaterial({
+  const floorMat = makeStdMat({
     color: room.floorType === 'oak' ? 0xffffff : floorStyle.color,
     emissive: room.floorType === 'oak' ? 0x261a0e : floorStyle.emissive,
     emissiveIntensity: room.floorType === 'oak' ? 0.14 : floorStyle.emissiveIntensity,
@@ -433,8 +460,11 @@ export function buildRoomWorld(scene, room, seed = 42) {
     metalness: 0.02,
     clearcoat: floorStyle.clearcoat,
     clearcoatRoughness: 0.22,
-    transparent: room.reflective,
-    opacity: room.reflective ? 0.72 : 1.0
+    roughness: room.reflective ? 0.16 : floorStyle.roughness,
+    metalness: room.reflective ? 0.14 : floorStyle.metalness,
+    envMapIntensity: room.reflective ? 1.35 : 0.95,
+    transparent: false,
+    opacity: 1.0
   });
   const floorGeo = new THREE.PlaneGeometry(WALL_X * 2 + 2, len + 80);
   floorGeo.rotateX(-Math.PI / 2);
@@ -443,8 +473,13 @@ export function buildRoomWorld(scene, room, seed = 42) {
   floorMesh.receiveShadow = true;
   group.add(floorMesh);
 
+  const usePlanarReflector = room.reflective && SWITCHES.quality === 'ultra' && !IS_MOBILE;
+  if (usePlanarReflector) {
+    floorMat.transparent = true;
+    floorMat.opacity = 0.72;
+  }
   let reflector = null;
-  if (room.reflective) {
+  if (usePlanarReflector) {
     reflector = new Reflector(new THREE.PlaneGeometry(TRACK_WIDTH + 4.5, Math.min(len + 20, 420)), {
       clipBias: 0.003,
       textureWidth: 256,
@@ -549,28 +584,28 @@ export function buildRoomWorld(scene, room, seed = 42) {
     for (let z = 6; z < len + 12; z += 24) {
       const rafter = new THREE.Mesh(new THREE.BoxGeometry(WALL_X * 2, 0.36, 0.36), beamMat);
       rafter.position.set(0, CEIL_H - 0.18, z);
-      group.add(rafter);
+      getChunk(z).add(rafter);
 
       const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.7, 6), beamMat);
       cord.position.set(0, CEIL_H - 1.1, z);
-      group.add(cord);
+      getChunk(z).add(cord);
 
       const shade = new THREE.Mesh(
         new THREE.SphereGeometry(0.55, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
         new THREE.MeshStandardMaterial({ color: 0xfff4e4, roughness: 0.45, side: THREE.DoubleSide })
       );
       shade.position.set(0, CEIL_H - 2.05, z);
-      group.add(shade);
+      getChunk(z).add(shade);
 
       const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), lampGlowMat);
       bulb.position.set(0, CEIL_H - 2.18, z);
-      group.add(bulb);
+      getChunk(z).add(bulb);
 
       // Festive pastel pennant bunting in Nursery & Toy Store!
       if ((room.id === 0 || room.id === 4) && z % 48 === 6) {
         const bunt = buildPennantBunting(WALL_X * 1.92, CEIL_H - 2.1, pastelBuntingCols);
         bunt.position.z = z + 10;
-        group.add(bunt);
+        getChunk(z).add(bunt);
       }
     }
 
@@ -583,21 +618,21 @@ export function buildRoomWorld(scene, room, seed = 42) {
       for (const s of [-1, 1]) {
         const pier = new THREE.Mesh(new RoundedBoxGeometry(2.4, CEIL_H, 1.1, 3, 0.08), archMat);
         pier.position.set(s * (WALL_X - 1.2), CEIL_H / 2, 0);
-        pier.castShadow = true;
+        pier.castShadow = false;
         pier.receiveShadow = true;
         arch.add(pier);
       }
       const header = new THREE.Mesh(new RoundedBoxGeometry(WALL_X * 2, CEIL_H - 8.1, 1.1, 3, 0.08), archMat);
       header.position.set(0, 8.1 + (CEIL_H - 8.1) / 2, 0);
-      header.castShadow = true;
+      header.castShadow = false;
       arch.add(header);
-      group.add(arch);
+      getChunk(z).add(arch);
     }
 
     // Sunlit Sky-Backed Mullioned Windows + REAL Pleated Sheer Curtains + Golden God-Rays
     const winSkyMat = new THREE.MeshBasicMaterial({ map: makeWindowBackdropTexture(room.id) });
     const curtainTint = room.id === 1 ? '#f2f9ff' : room.id === 4 ? '#fff2f8' : '#fffaf2';
-    const curtainMat = new THREE.MeshPhysicalMaterial({
+    const curtainMat = makeStdMat({
       map: makeSheerCurtainTexture(curtainTint),
       roughness: 0.82,
       sheen: 0.65,
@@ -650,14 +685,14 @@ export function buildRoomWorld(scene, room, seed = 42) {
       const win = makeSunlitWindow();
       win.position.set(-WALL_X + 0.14, 6.0, z);
       win.rotation.y = Math.PI / 2;
-      group.add(win);
+      getChunk(z).add(win);
 
       // Soft warm golden sunbeams slanting across the room
       const beam = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 16.0), volMat);
       beam.position.set(-WALL_X + 6.2, 3.7, z + 1.5);
       beam.rotation.z = -0.66;
       beam.rotation.y = 0.22;
-      group.add(beam);
+      getChunk(z).add(beam);
       volBeams.push(beam);
 
       // Warm Framed Storybook Nursery/Home Art on the right wall!
@@ -671,7 +706,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
       );
       canvasMesh.position.z = 0.07;
       artGrp.add(frame, canvasMesh);
-      group.add(artGrp);
+      getChunk(z).add(artGrp);
 
       // Warm pool of window sunlight cast onto the floor planks/tiles!
       const poolMesh = new THREE.Mesh(
@@ -686,7 +721,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
       );
       poolMesh.rotation.x = -Math.PI / 2;
       poolMesh.position.set(-WALL_X + 5.8, 0.016, z + 1.5);
-      group.add(poolMesh);
+      getChunk(z).add(poolMesh);
       volBeams.push(poolMesh);
     }
 
@@ -710,13 +745,13 @@ export function buildRoomWorld(scene, room, seed = 42) {
       const lc = new THREE.Mesh(lowCanvasGeo, lowArtMats[idx % lowArtMats.length]);
       lc.position.z = 0.06;
       lowArt.add(lf, lc);
-      group.add(lowArt);
+      getChunk(z).add(lowArt);
 
       // Cozy woven side rug beside the racing lanes (breaks up bare corridor floor!)
       const sRug = new THREE.Mesh(sideRugGeo, sideRugMats[(idx + room.id) % sideRugMats.length]);
       sRug.position.set(-side * 6.3, 0.015, z + 2);
       sRug.receiveShadow = true;
-      group.add(sRug);
+      getChunk(z).add(sRug);
     }
 
     // Bright Finish Back Wall + Centered Sunlit Sanctuary Window (visible behind Mom's Hug!)
@@ -794,7 +829,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
       }
     }
     pickets.instanceMatrix.needsUpdate = true;
-    pickets.castShadow = true;
+    pickets.castShadow = false;
     pickets.receiveShadow = true;
     group.add(pickets);
 
@@ -805,14 +840,14 @@ export function buildRoomWorld(scene, room, seed = 42) {
       const side = (Math.floor(z / 22) % 2 === 0) ? -1 : 1;
       const tree = buildGardenTree(1.05 + rand() * 0.35);
       tree.position.set(side * (WALL_X + 3.2), 0, z);
-      group.add(tree);
+      getChunk(z).add(tree);
 
       // Soft flowering bush on opposite side
       const bush = new THREE.Mesh(new THREE.SphereGeometry(1.45, 14, 10), hedgeMat);
       bush.scale.set(1.2, 0.72, 1.35);
       bush.position.set(-side * (WALL_X - 2.2), 0.72, z + 6);
-      bush.castShadow = true;
-      group.add(bush);
+      bush.castShadow = false;
+      getChunk(z).add(bush);
 
       for (let f = 0; f < 5; f++) {
         const fl = new THREE.Mesh(
@@ -820,7 +855,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
           new THREE.MeshStandardMaterial({ color: flowerCols[(f + Math.floor(z)) % flowerCols.length], roughness: 0.5 })
         );
         fl.position.set(-side * (WALL_X - 2.2) + (rand() - 0.5) * 1.8, 1.25 + rand() * 0.35, z + 6 + (rand() - 0.5) * 1.8);
-        group.add(fl);
+        getChunk(z).add(fl);
       }
     }
 
@@ -834,7 +869,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
         puff.position.set(cx, cy, cz);
         cg.add(puff);
       }
-      group.add(cg);
+      getChunk(z).add(cg);
     }
   }
 
@@ -862,7 +897,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
     // Cozy circular pastel playmat right under the menu babies!
     const playmat = new THREE.Mesh(
       new THREE.CylinderGeometry(4.2, 4.3, 0.06, 36),
-      new THREE.MeshPhysicalMaterial({ color: 0xfff2e2, roughness: 0.88, sheen: 0.65 })
+      makeStdMat({ color: 0xfff2e2, roughness: 0.88, sheen: 0.65 })
     );
     playmat.position.set(0, 0.03, -0.5);
     playmat.receiveShadow = true;
@@ -879,19 +914,19 @@ export function buildRoomWorld(scene, room, seed = 42) {
     // Bright pastel bunting across the menu scene
     const menuBunt = buildPennantBunting(16, 5.8, [0xff8fa3, 0xffd166, 0x95d5b2, 0x8ecae6, 0xc9a0ff]);
     menuBunt.position.z = -9.5;
-    group.add(menuBunt);
+    getChunk(-8).add(menuBunt);
 
     // Wooden baby crib on left + cozy sofa & rubber duck on right!
     const heroCrib = buildNurseryCrib();
     heroCrib.position.set(-6.6, 0, -7.8);
     heroCrib.rotation.y = 0.35;
-    group.add(heroCrib);
+    getChunk(-8).add(heroCrib);
 
-    attachModel(group, 'sofa', 4.2, [6.8, 0, -8.0], -Math.PI * 0.42);
-    attachModel(group, 'plant', 4.0, [-8.2, 0, -13.0], 0.5);
-    attachModel(group, 'plant', 3.8, [8.2, 0, -13.0], -0.5);
-    attachModel(group, 'duck', 1.35, [4.0, 0, -3.2], -0.65);
-    attachModel(group, 'elephant', 1.45, [-4.2, 0, -2.8], 0.75);
+    attachModel(getChunk(-8), 'sofa', 4.2, [6.8, 0, -8.0], -Math.PI * 0.42);
+    attachModel(getChunk(-8), 'plant', 4.0, [-8.2, 0, -13.0], 0.5);
+    attachModel(getChunk(-8), 'plant', 3.8, [8.2, 0, -13.0], -0.5);
+    attachModel(getChunk(-8), 'duck', 1.35, [4.0, 0, -3.2], -0.65);
+    attachModel(getChunk(-8), 'elephant', 1.45, [-4.2, 0, -2.8], 0.75);
   }
 
   // 7. Room-Specific Warm Hero Furniture Along the Track (No dark gothic chairs!)
@@ -904,19 +939,19 @@ export function buildRoomWorld(scene, room, seed = 42) {
         const crib = buildNurseryCrib();
         crib.position.set(7.2, 0, z);
         crib.rotation.y = -Math.PI / 2;
-        addFloorContactShadow(group, crib.position.x, crib.position.z, 2.3, 1.5); group.add(crib);
-        attachModel(group, 'plant', 4.2, [-8.2, 0, z + 5], rand() * 6);
-        attachModel(group, 'duck', 1.5, [-6.0, 0, z - 4], 0.55);
+        addFloorContactShadow(getChunk(z), crib.position.x, crib.position.z, 2.3, 1.5); getChunk(z).add(crib);
+        attachModel(getChunk(z), 'plant', 4.2, [-8.2, 0, z + 5], rand() * 6);
+        attachModel(getChunk(z), 'duck', 1.5, [-6.0, 0, z - 4], 0.55);
       } else if (segIdx % 3 === 1) {
-        attachModel(group, 'sofa', 4.3, [-7.2, 0, z], Math.PI * 0.48);
+        attachModel(getChunk(z), 'sofa', 4.3, [-7.2, 0, z], Math.PI * 0.48);
         const toyShelf = buildStockedToyShelf();
         toyShelf.position.set(8.2, 0, z + 3);
         toyShelf.rotation.y = -Math.PI / 2;
-        addFloorContactShadow(group, toyShelf.position.x, toyShelf.position.z, 1.4, 2.2); group.add(toyShelf);
+        addFloorContactShadow(getChunk(z), toyShelf.position.x, toyShelf.position.z, 1.4, 2.2); getChunk(z).add(toyShelf);
       } else {
-        attachModel(group, 'rockingchair', 4.8, [7.4, 0, z], -Math.PI * 0.62);
-        attachModel(group, 'elephant', 1.9, [-6.2, 0, z + 4], 0.7);
-        attachModel(group, 'books', 1.6, [-7.4, 0, z - 4], 0.3);
+        attachModel(getChunk(z), 'rockingchair', 4.8, [7.4, 0, z], -Math.PI * 0.62);
+        attachModel(getChunk(z), 'elephant', 1.9, [-6.2, 0, z + 4], 0.7);
+        attachModel(getChunk(z), 'books', 1.6, [-7.4, 0, z - 4], 0.3);
       }
     } else if (room.id === 1) {
       // Marble Kitchen: Bright Pastel-Sage Kitchen Cabinets, Fruit Bowls, Plants, Wet Floor Sign!
@@ -924,52 +959,52 @@ export function buildRoomWorld(scene, room, seed = 42) {
       const cab = buildKitchenCabinet(5.2);
       cab.position.set(side * 8.0, 0, z);
       cab.rotation.y = side === 1 ? -Math.PI / 2 : Math.PI / 2;
-      addFloorContactShadow(group, cab.position.x, cab.position.z, 1.6, 2.8); group.add(cab);
+      addFloorContactShadow(getChunk(z), cab.position.x, cab.position.z, 1.6, 2.8); getChunk(z).add(cab);
       if (segIdx % 2 === 0) {
-        attachModel(group, 'wetfloor', 2.2, [-6.2, 0, z + 5], 0.4);
-        attachModel(group, 'plant', 4.0, [-8.4, 0, z - 4], 1.1);
+        attachModel(getChunk(z), 'wetfloor', 2.2, [-6.2, 0, z + 5], 0.4);
+        attachModel(getChunk(z), 'plant', 4.0, [-8.4, 0, z - 4], 1.1);
       } else {
-        attachModel(group, 'plant', 4.0, [8.4, 0, z + 5], -0.8);
+        attachModel(getChunk(z), 'plant', 4.0, [8.4, 0, z + 5], -0.8);
       }
     } else if (room.id === 2) {
       // Cosy Living Room: Warm Sofas, Bookshelves, Potted Plants, Rocking Chairs!
       if (segIdx % 2 === 0) {
-        attachModel(group, 'sofa', 4.6, [7.2, 0, z], -Math.PI * 0.52);
-        attachModel(group, 'plant', 4.8, [-8.2, 0, z + 5], 0.8);
-        attachModel(group, 'books', 1.8, [-6.4, 0, z - 5], -0.4);
+        attachModel(getChunk(z), 'sofa', 4.6, [7.2, 0, z], -Math.PI * 0.52);
+        attachModel(getChunk(z), 'plant', 4.8, [-8.2, 0, z + 5], 0.8);
+        attachModel(getChunk(z), 'books', 1.8, [-6.4, 0, z - 5], -0.4);
       } else {
-        attachModel(group, 'sofa', 4.6, [-7.2, 0, z], Math.PI * 0.52);
-        attachModel(group, 'rockingchair', 4.8, [7.4, 0, z + 3], -Math.PI * 0.65);
+        attachModel(getChunk(z), 'sofa', 4.6, [-7.2, 0, z], Math.PI * 0.52);
+        attachModel(getChunk(z), 'rockingchair', 4.8, [7.4, 0, z + 3], -Math.PI * 0.65);
       }
     } else if (room.id === 3) {
       // Sunny Backyard: Potted plants + occasional charming garden gnome (not a gnome army!)
       if (segIdx % 3 === 0) {
-        attachModel(group, 'gnome', 3.2, [segIdx % 2 === 0 ? 7.2 : -7.2, 0, z], segIdx % 2 === 0 ? -0.6 : 0.6);
+        attachModel(getChunk(z), 'gnome', 3.2, [segIdx % 2 === 0 ? 7.2 : -7.2, 0, z], segIdx % 2 === 0 ? -0.6 : 0.6);
       }
-      attachModel(group, 'plant', 4.2, [segIdx % 2 === 0 ? -7.6 : 7.6, 0, z + 6], rand() * 6);
+      attachModel(getChunk(z), 'plant', 4.2, [segIdx % 2 === 0 ? -7.6 : 7.6, 0, z + 6], rand() * 6);
     } else {
       // Grand Toy Store: Stocked Colorful Toy Shelves + Hero Toys!
       const shelfL = buildStockedToyShelf();
       shelfL.position.set(8.2, 0, z);
       shelfL.rotation.y = -Math.PI / 2;
-      group.add(shelfL);
+      getChunk(z).add(shelfL);
 
       if (segIdx % 2 === 0) {
         const shelfR = buildStockedToyShelf();
         shelfR.position.set(-8.2, 0, z + 4);
         shelfR.rotation.y = Math.PI / 2;
-        group.add(shelfR);
-        attachModel(group, 'duck', 2.2, [6.2, 0, z - 5], -0.6);
+        getChunk(z).add(shelfR);
+        attachModel(getChunk(z), 'duck', 2.2, [6.2, 0, z - 5], -0.6);
       } else {
-        if (segIdx < 5) attachModel(group, 'toycar', 2.4, [-6.8, 0, z + 2], Math.PI * 0.35);
-        attachModel(group, 'elephant', 2.1, [-6.0, 0, z - 6], 0.85);
+        if (segIdx < 5) attachModel(getChunk(z), 'toycar', 2.4, [-6.8, 0, z + 2], Math.PI * 0.35);
+        attachModel(getChunk(z), 'elephant', 2.1, [-6.0, 0, z - 6], 0.85);
       }
     }
   }
 
   // 8. Woven Area Rugs as Terrain
   const rugSet = getRugSet(3, 5);
-  const rugMat = new THREE.MeshPhysicalMaterial({
+  const rugMat = makeStdMat({
     color: 0xfff4e6,
     map: rugSet.map,
     normalMap: rugSet.normalMap,
@@ -985,7 +1020,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
       const rug = new THREE.Mesh(new RoundedBoxGeometry(7.8, 0.08, 12.5, 2, 0.03), rugMat);
       rug.position.set(z % 88 === 18 ? -0.5 : 0.5, 0.035, z);
       rug.receiveShadow = true;
-      group.add(rug);
+      getChunk(z).add(rug);
     }
   }
 
@@ -996,7 +1031,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
   const blockColors = ['#f05a5a', '#4da6ff', '#38c996', '#ffb733', '#a86bf7'];
   const blockMats = blockLetters.map((ch, idx) => {
     const tex = getAlphabetBlockTex(ch, blockColors[idx % blockColors.length]);
-    return new THREE.MeshPhysicalMaterial({
+    return makeStdMat({
       map: tex.map, bumpMap: tex.bumpMap, bumpScale: 0.035, roughness: 0.38, clearcoat: 0.32
     });
   });
@@ -1044,7 +1079,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
       for (let ri = 0; ri < 5; ri++) {
         const ring = new THREE.Mesh(
           new THREE.TorusGeometry(0.42 - ri * 0.055, 0.095, 12, 22),
-          new THREE.MeshPhysicalMaterial({ color: ringCols[ri], roughness: 0.18, clearcoat: 0.9 })
+          makeStdMat({ color: ringCols[ri], roughness: 0.18, clearcoat: 0.9 })
         );
         ring.rotation.x = Math.PI / 2; ring.position.y = 0.20 + ri * 0.175; ring.castShadow = true; g.add(ring);
       }
@@ -1056,14 +1091,23 @@ export function buildRoomWorld(scene, room, seed = 42) {
 
   // Power-Up Gates (with x + tierTarget properly set!)
   const gateColors = [0x56b4ff, 0xff6b8a, 0x38d39f, 0xffca3a, 0xb06af7];
-  const gateStep = Math.max(46, Math.floor((finishZ - 42) / 6));
+  // Starter coin line right at z = 14m (instant action within 1.5 seconds of Start Race!)
+  for (let ci = 0; ci < 4; ci++) {
+    const cz = 14 + ci * 2.2;
+    const coin = new THREE.Mesh(coinGeo, [coinRimMat, coinFaceMat, coinFaceMat]);
+    coin.position.set(LANE_X[1], 0.72, cz);
+    group.add(coin);
+    entities.coins.push({ mesh: coin, x: LANE_X[1], z: cz, lane: 1, collected: false, phase: ci * 0.7 });
+  }
+
+  const gateStep = Math.max(44, Math.floor((finishZ - 46) / 6));
   let gateIndex = 0;
-  for (let z = 36; z < finishZ - 26; z += gateStep) {
-    const lane = Math.floor(rand() * 3);
+  for (let z = 30; z < finishZ - 26; z += gateStep) {
+    const lane = gateIndex === 0 ? 1 : Math.floor(rand() * 3);
     const col = gateColors[gateIndex % gateColors.length];
     const gate = new THREE.Group();
     gate.position.set(LANE_X[lane], 0, z);
-    const archMat = new THREE.MeshPhysicalMaterial({
+    const archMat = makeStdMat({
       color: col, emissive: col, emissiveIntensity: 0.72, roughness: 0.16, clearcoat: 0.9
     });
     const arch = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.12, 14, 28, Math.PI), archMat);
@@ -1112,9 +1156,9 @@ export function buildRoomWorld(scene, room, seed = 42) {
       stick.position.y = 0.48; candy.add(stick);
       const disc = new THREE.Mesh(
         new THREE.CylinderGeometry(0.46, 0.46, 0.14, 24),
-        new THREE.MeshPhysicalMaterial({ map: rand() > 0.5 ? candyTex : candyTex2, roughness: 0.12, clearcoat: 1.0 })
+        makeStdMat({ map: rand() > 0.5 ? candyTex : candyTex2, roughness: 0.12, clearcoat: 1.0 })
       );
-      disc.rotation.x = Math.PI / 2; disc.position.y = 1.12; disc.castShadow = true; candy.add(disc);
+      disc.rotation.x = Math.PI / 2; disc.position.y = 1.12; candy.add(disc);
       candy.position.set(LANE_X[lane], 0, z);
       group.add(candy);
       entities.candies.push({ mesh: candy, x: LANE_X[lane], z, lane, hit: false });
@@ -1123,7 +1167,6 @@ export function buildRoomWorld(scene, room, seed = 42) {
         const cz = z + ci * 2.2;
         const coin = new THREE.Mesh(coinGeo, [coinRimMat, coinFaceMat, coinFaceMat]);
         coin.position.set(LANE_X[lane], 0.72, cz);
-        coin.castShadow = true;
         group.add(coin);
         entities.coins.push({ mesh: coin, x: LANE_X[lane], z: cz, lane, collected: false, phase: ci * 0.7 });
       }
@@ -1137,7 +1180,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
     if (kind === 'milk') {
       zoneMesh = new THREE.Mesh(
         new THREE.CircleGeometry(1.18, 22),
-        new THREE.MeshPhysicalMaterial({ color: 0xfffef8, roughness: 0.06, clearcoat: 1.0 })
+        makeStdMat({ color: 0xfffef8, roughness: 0.06, clearcoat: 1.0 })
       );
       zoneMesh.rotation.x = -Math.PI / 2;
       zoneMesh.position.set(LANE_X[lane], 0.018, z);
@@ -1150,7 +1193,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
     } else if (kind === 'sprinkler') {
       zoneMesh = new THREE.Mesh(
         new THREE.TorusGeometry(1.1, 0.08, 10, 22),
-        new THREE.MeshPhysicalMaterial({ color: 0x74d4ff, transparent: true, opacity: 0.55, roughness: 0.1 })
+        makeStdMat({ color: 0x74d4ff, transparent: true, opacity: 0.55, roughness: 0.1 })
       );
       zoneMesh.rotation.x = Math.PI / 2;
       zoneMesh.position.set(LANE_X[lane], 0.1, z);
@@ -1168,7 +1211,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
   // 10. Instanced Pastel Floor Clutter (scattered wooden blocks along edges)
   const clutterCount = 110;
   const clutterGeo = new RoundedBoxGeometry(0.36, 0.36, 0.36, 2, 0.045);
-  const clutterMat = new THREE.MeshPhysicalMaterial({ roughness: 0.36, clearcoat: 0.35 });
+  const clutterMat = makeStdMat({ roughness: 0.36, clearcoat: 0.35 });
   const clutterInst = new THREE.InstancedMesh(clutterGeo, clutterMat, clutterCount);
   const cDummy = new THREE.Object3D();
   const cCol = new THREE.Color();
@@ -1192,7 +1235,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
   const ballCount = 56;
   const ballInst = new THREE.InstancedMesh(
     new THREE.SphereGeometry(0.30, 12, 10),
-    new THREE.MeshPhysicalMaterial({ roughness: 0.28, clearcoat: 0.55 }),
+    makeStdMat({ roughness: 0.28, clearcoat: 0.55 }),
     ballCount
   );
   for (let i = 0; i < ballCount; i++) {
@@ -1214,7 +1257,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
   const cushionCount = 38;
   const cushionInst = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(0.56, 0.62, 0.20, 14),
-    new THREE.MeshPhysicalMaterial({ roughness: 0.84, sheen: 0.65 }),
+    makeStdMat({ roughness: 0.84, sheen: 0.65 }),
     cushionCount
   );
   const cushPal = [0xffb3c1, 0xffe09a, 0xa8e0c8, 0xa8d4f8, 0xd8b8ff];
@@ -1255,7 +1298,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
   // Soft plush warm blush-cream circular rug for Mom & Pookie's hug (rich tone, zero washout!)
   const hugRug = new THREE.Mesh(
     new THREE.CylinderGeometry(3.8, 3.9, 0.10, 40),
-    new THREE.MeshPhysicalMaterial({ color: 0xf0dac8, roughness: 0.90, sheen: 0.60 })
+    makeStdMat({ color: 0xf0dac8, roughness: 0.90, sheen: 0.60 })
   );
   hugRug.position.set(0, 0.05, 5.8);
   hugRug.receiveShadow = true;
@@ -1296,8 +1339,32 @@ export function buildRoomWorld(scene, room, seed = 42) {
   }
   syncSwitches();
 
+  function cull(focusZ, showFinish = false) {
+    const minZ = focusZ - 16;
+    const maxZ = focusZ + 96;
+    for (const ch of chunks.values()) {
+      ch.visible = ch.userData.zMax >= minZ && ch.userData.zMin <= maxZ;
+    }
+    finishGroup.visible = showFinish || focusZ >= finishZ - 108;
+    for (const c of entities.coins) {
+      c.mesh.visible = !c.collected && c.z >= focusZ - 2 && c.z <= maxZ;
+    }
+    for (const gt of entities.gates) {
+      gt.mesh.visible = !gt.collected && gt.z >= focusZ - 2 && gt.z <= maxZ;
+    }
+    for (const h of entities.hazards) {
+      h.mesh.visible = !h.hit && h.z >= focusZ - 8 && h.z <= maxZ;
+    }
+    for (const cd of entities.candies) {
+      cd.mesh.visible = !cd.hit && cd.z >= focusZ - 6 && cd.z <= maxZ;
+    }
+    for (const zn of entities.zones) {
+      if (zn.mesh) zn.mesh.visible = zn.zEnd >= focusZ - 8 && zn.zStart <= maxZ;
+    }
+  }
+
   return {
-    group, finishZ, entities, sunLight, dustMotes, volBeams, warmLights, syncSwitches,
+    group, finishZ, entities, sunLight, dustMotes, volBeams, warmLights, syncSwitches, cull,
     dispose: () => scene.remove(group)
   };
 }

@@ -1,4 +1,16 @@
 import * as THREE from 'three';
+
+// v6 Fast PBR Material helper (avoids expensive MeshPhysicalMaterial uber-shaders on mobile GPUs)
+function makeStdMat(opts = {}) {
+  const {
+    sheen, sheenRoughness, sheenColor,
+    clearcoat, clearcoatRoughness,
+    transmission, ior, thickness, specularIntensity, specularColor,
+    ...stdOpts
+  } = opts;
+  return new THREE.MeshStandardMaterial(stdOpts);
+}
+
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   getPlushSet,
@@ -19,7 +31,7 @@ import { cloneModelScaled, loadModel } from './models.js';
  * so skin feels soft, sunlit, and alive like a FirstCry / Johnson & Johnson / Pixar render.
  */
 function makeWarmSkinMat(colorHex, faceMap = null) {
-  const mat = new THREE.MeshPhysicalMaterial({
+  const mat = makeStdMat({
     color: faceMap ? 0xffffff : colorHex,
     map: faceMap || null,
     roughness: 0.50,
@@ -172,7 +184,7 @@ function createHairLock(points, baseRadius, tipRadius, material, tubularSegs = 1
   }
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, material);
-  mesh.castShadow = true;
+  mesh.castShadow = false;
   return mesh;
 }
 
@@ -184,7 +196,7 @@ function createExpressiveEye(eyeColor, skinMat, hairMat, side = 1) {
   const eyeRoot = new THREE.Group();
 
   // Warm off-white sclera
-  const scleraMat = new THREE.MeshPhysicalMaterial({
+  const scleraMat = makeStdMat({
     color: 0xfffcf8,
     roughness: 0.16,
     clearcoat: 0.65,
@@ -195,7 +207,7 @@ function createExpressiveEye(eyeColor, skinMat, hairMat, side = 1) {
   eyeRoot.add(sclera);
 
   // Real 3D Layered Pixar/CoComelon Iris + Deep Pupil + Dual Crisp Catchlights (never washes out!)
-  const irisColMat = new THREE.MeshPhysicalMaterial({
+  const irisColMat = makeStdMat({
     color: eyeColor,
     roughness: 0.16,
     metalness: 0.0,
@@ -316,12 +328,12 @@ function buildBabyHair(style, hairMat, accentColor) {
   capGeo.computeVertexNormals();
   const cap = new THREE.Mesh(capGeo, hairMat);
   cap.position.y = 0.025;
-  cap.castShadow = true;
+  cap.castShadow = false;
   g.add(cap);
 
   if (style === 'pigtails') {
     // Adorable mini-pigtails with pastel satin bows (Mishi)
-    const bowMat = new THREE.MeshPhysicalMaterial({ color: accentColor, roughness: 0.42, sheen: 0.7 });
+    const bowMat = makeStdMat({ color: accentColor, roughness: 0.42, sheen: 0.7 });
     for (const s of [-1, 1]) {
       const tuft = createHairLock([
         new THREE.Vector3(s * 0.28, 0.22, -0.04),
@@ -349,7 +361,7 @@ function buildBabyHair(style, hairMat, accentColor) {
     ], 0.046, 0.016, hairMat));
   } else if (style === 'headband') {
     // Soft baby bob + cute knotted pastel headband (Zoya)
-    const bandMat = new THREE.MeshPhysicalMaterial({ color: 0xff7aa2, roughness: 0.55, sheen: 0.65 });
+    const bandMat = makeStdMat({ color: 0xff7aa2, roughness: 0.55, sheen: 0.65 });
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.345, 0.032, 10, 32, Math.PI * 1.15), bandMat);
     band.rotation.z = -Math.PI * 0.075;
     band.rotation.x = -0.25;
@@ -441,7 +453,7 @@ export function createBaby({
   const plushSet = getPlushSet(2, 2);
 
   const romperTex = makeRomperFabricTexture(onesieColor, pattern);
-  const onesieMat = new THREE.MeshPhysicalMaterial({
+  const onesieMat = makeStdMat({
     map: romperTex,
     normalMap: plushSet.normalMap,
     normalScale: new THREE.Vector2(0.22, 0.22),
@@ -451,7 +463,7 @@ export function createBaby({
     sheenColor: new THREE.Color(onesieColor).lerp(new THREE.Color(0xffffff), 0.55)
   });
 
-  const diaperMat = new THREE.MeshPhysicalMaterial({
+  const diaperMat = makeStdMat({
     color: 0xfffcf8,
     normalMap: plushSet.normalMap,
     normalScale: new THREE.Vector2(0.20, 0.20),
@@ -460,7 +472,7 @@ export function createBaby({
     sheenRoughness: 0.68
   });
 
-  const hairMat = new THREE.MeshPhysicalMaterial({
+  const hairMat = makeStdMat({
     color: hairColor,
     roughness: 0.44,
     sheen: 0.65,
@@ -469,7 +481,7 @@ export function createBaby({
   });
 
   const sockMat = new THREE.MeshStandardMaterial({ color: 0xfff9f0, roughness: 0.82 });
-  const bootieMat = new THREE.MeshPhysicalMaterial({
+  const bootieMat = makeStdMat({
     color: onesieColor,
     roughness: 0.52,
     sheen: 0.5,
@@ -501,7 +513,7 @@ export function createBaby({
   ];
   const bibPal = bibPalettes[name.charCodeAt(0) % bibPalettes.length];
   const bibMap = makeBibTexture(bibPal[0], bibPal[1], bibPal[2]);
-  const bibMat = new THREE.MeshPhysicalMaterial({
+  const bibMat = makeStdMat({
     color: 0xffffff,
     map: bibMap,
     roughness: 0.82,
@@ -521,7 +533,7 @@ export function createBaby({
 
   const bibDecal = new THREE.Mesh(
     new THREE.CircleGeometry(0.092, 28),
-    new THREE.MeshPhysicalMaterial({
+    makeStdMat({
       map: bibMap,
       transparent: true,
       roughness: 0.84,
@@ -536,7 +548,7 @@ export function createBaby({
   // Soft chubby toddler neck bridging collar smoothly into head (no bobblehead gap!)
   const babyNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.138, 0.15, 16), skinMat);
   babyNeck.position.set(0, 0.285, 0.018);
-  babyNeck.castShadow = true;
+  babyNeck.castShadow = false;
   torsoGroup.add(babyNeck);
 
   // Cute embroidered pastel pocket/patch on the BACK of the romper (super charming from chase cam!)
@@ -548,7 +560,7 @@ export function createBaby({
   const diaper = new THREE.Mesh(new THREE.SphereGeometry(0.285, 24, 18), diaperMat);
   diaper.scale.set(1.04, 0.76, 1.02);
   diaper.position.set(0, -0.22, -0.02);
-  diaper.castShadow = true;
+  diaper.castShadow = false;
   torsoGroup.add(diaper);
 
   // Diaper waistband trim
@@ -563,7 +575,7 @@ export function createBaby({
   torsoGroup.add(headGroup);
 
   const headMesh = new THREE.Mesh(getSculptedBabyHeadGeo(), headSkinMat);
-  headMesh.castShadow = true;
+  headMesh.castShadow = false;
   headMesh.receiveShadow = true;
   headGroup.add(headMesh);
 
@@ -645,7 +657,7 @@ export function createBaby({
   mouthGroup.add(openMouthGroup);
 
   // Glistening 3D animated teardrops (visible when crying)
-  const tearMat = new THREE.MeshPhysicalMaterial({
+  const tearMat = makeStdMat({
     color: 0x9ae6ff,
     emissive: 0x38bdf8,
     emissiveIntensity: 0.28,
@@ -677,12 +689,12 @@ export function createBaby({
     // Puffy romper shoulder cap + short romper sleeve matching onesie
     const sleeveCap = new THREE.Mesh(new THREE.SphereGeometry(0.102, 16, 12), onesieMat);
     sleeveCap.scale.set(1.04, 0.96, 1.02);
-    sleeveCap.castShadow = true;
+    sleeveCap.castShadow = false;
     shoulder.add(sleeveCap);
 
     const sleeveTube = new THREE.Mesh(new THREE.CapsuleGeometry(0.082, 0.095, 10, 14), onesieMat);
     sleeveTube.position.y = -0.075;
-    sleeveTube.castShadow = true;
+    sleeveTube.castShadow = false;
     shoulder.add(sleeveTube);
 
     // Soft knit cuff trim where sleeve meets chubby skin arm
@@ -694,7 +706,7 @@ export function createBaby({
     // Chubby skin-tone lower upper-arm
     const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.060, 0.07, 10, 14), skinMat);
     upper.position.y = -0.17;
-    upper.castShadow = true;
+    upper.castShadow = false;
     shoulder.add(upper);
 
     // Elbow pivot + chubby skin-tone forearm + sculpted baby hand with suggested fingers
@@ -704,7 +716,7 @@ export function createBaby({
 
     const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.054, 0.11, 10, 14), skinMat);
     fore.position.y = -0.075;
-    fore.castShadow = true;
+    fore.castShadow = false;
     elbow.add(fore);
 
     const handGrp = new THREE.Group();
@@ -713,7 +725,7 @@ export function createBaby({
 
     const palm = new THREE.Mesh(sharedPalmGeo, skinMat);
     palm.scale.set(0.96, 0.88, 0.72);
-    palm.castShadow = true;
+    palm.castShadow = false;
     handGrp.add(palm);
 
     // Little angled baby thumb
@@ -743,7 +755,7 @@ export function createBaby({
     // Plump baby thigh
     const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.11, 10, 14), skinMat);
     thigh.position.y = -0.10;
-    thigh.castShadow = true;
+    thigh.castShadow = false;
     hip.add(thigh);
 
     // Knee pivot + chubby calf + soft sock + rounded knit bootie
@@ -753,7 +765,7 @@ export function createBaby({
 
     const calf = new THREE.Mesh(new THREE.CapsuleGeometry(0.070, 0.09, 10, 14), skinMat);
     calf.position.y = -0.06;
-    calf.castShadow = true;
+    calf.castShadow = false;
     knee.add(calf);
 
     const sockCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.068, 0.065, 14), sockMat);
@@ -765,7 +777,7 @@ export function createBaby({
     bootie.position.set(0, -0.18, 0.045);
     const shoeUpper = new THREE.Mesh(new THREE.SphereGeometry(0.082, 16, 12), bootieMat);
     shoeUpper.scale.set(0.95, 0.72, 1.38);
-    shoeUpper.castShadow = true;
+    shoeUpper.castShadow = false;
     const shoeSole = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.082, 0.028, 14), soleMat);
     shoeSole.scale.set(0.96, 1.0, 1.36);
     shoeSole.position.y = -0.042;
@@ -793,10 +805,10 @@ export function createBaby({
   const walkerG = new THREE.Group();
   const walkerBody = new THREE.Mesh(
     new RoundedBoxGeometry(0.84, 0.46, 0.62, 4, 0.08),
-    new THREE.MeshPhysicalMaterial({ color: 0x67befa, roughness: 0.34, clearcoat: 0.45 })
+    makeStdMat({ color: 0x67befa, roughness: 0.34, clearcoat: 0.45 })
   );
   walkerBody.position.set(0, 0.34, 0.48);
-  walkerBody.castShadow = true;
+  walkerBody.castShadow = false;
   walkerG.add(walkerBody);
 
   for (const sx of [-0.36, 0.36]) {
@@ -814,7 +826,7 @@ export function createBaby({
   beadColors.forEach((col, i) => {
     const bead = new THREE.Mesh(
       new THREE.SphereGeometry(0.062, 14, 12),
-      new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.22, clearcoat: 0.7 })
+      makeStdMat({ color: col, roughness: 0.22, clearcoat: 0.7 })
     );
     bead.position.set(-0.26 + i * 0.13, 0.62, 0.48);
     walkerG.add(bead);
@@ -832,7 +844,7 @@ export function createBaby({
 
   // Tier 2: Retro Red/Cream Tricycle
   const trikeG = new THREE.Group();
-  const trikePaint = new THREE.MeshPhysicalMaterial({ color: 0xff6259, roughness: 0.22, clearcoat: 0.8 });
+  const trikePaint = makeStdMat({ color: 0xff6259, roughness: 0.22, clearcoat: 0.8 });
   const trikeFrame = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.92, 12), trikePaint);
   trikeFrame.rotation.x = Math.PI / 2.25;
   trikeFrame.position.set(0, 0.34, 0.14);
@@ -863,7 +875,7 @@ export function createBaby({
 
   // Tier 3: Mint & Honey-Wood Balance Bike
   const bikeG = new THREE.Group();
-  const bikeMat = new THREE.MeshPhysicalMaterial({ color: 0x3ed49e, roughness: 0.24, clearcoat: 0.75 });
+  const bikeMat = makeStdMat({ color: 0x3ed49e, roughness: 0.24, clearcoat: 0.75 });
   const bikeBody = new THREE.Mesh(new RoundedBoxGeometry(0.16, 0.24, 1.05, 4, 0.06), bikeMat);
   bikeBody.position.set(0, 0.44, 0.08);
   bikeG.add(bikeBody);
@@ -895,7 +907,7 @@ export function createBaby({
   attachToyCar();
   if (!carAttached) loadModel('toycar').then(attachToyCar);
 
-  const shieldMat = new THREE.MeshPhysicalMaterial({
+  const shieldMat = makeStdMat({
     color: 0x7dd3fc,
     emissive: 0x38bdf8,
     emissiveIntensity: 0.25,
@@ -915,7 +927,7 @@ export function createBaby({
 
   // Tier 5: Glowing Rocket Stroller (Turbo!)
   const rocketG = new THREE.Group();
-  const rocketBodyMat = new THREE.MeshPhysicalMaterial({
+  const rocketBodyMat = makeStdMat({
     color: 0x8b5cf6,
     roughness: 0.18,
     metalness: 0.25,
@@ -923,7 +935,7 @@ export function createBaby({
   });
   const rocketHull = new THREE.Mesh(new RoundedBoxGeometry(0.96, 0.44, 1.48, 5, 0.16), rocketBodyMat);
   rocketHull.position.set(0, 0.38, 0.05);
-  rocketHull.castShadow = true;
+  rocketHull.castShadow = false;
   rocketG.add(rocketHull);
 
   const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xffd166, metalness: 0.82, roughness: 0.22 });
@@ -1130,7 +1142,7 @@ export function createBaby({
 
     // ---- TIER 0: NATURAL 4-POINT BABY CRAWL (Palms planted down toward the floor!) ----
     if (tier === 0) {
-      const freq = Math.max(5.5, speed * 1.55);
+      const freq = Math.max(9.0, speed * 1.45);
       const ph = t * freq + blinkSeed;
       const s = Math.sin(ph);
 
@@ -1250,7 +1262,7 @@ export function createCrumbleBeast() {
   root.add(bodyPivot);
 
   // Smooth painterly golden-brown baked cookie-dough PBR material (ZERO grainy noise!)
-  const doughMat = new THREE.MeshPhysicalMaterial({
+  const doughMat = makeStdMat({
     map: makeCookieDoughTexture(),
     roughness: 0.72,
     metalness: 0.0,
@@ -1260,12 +1272,12 @@ export function createCrumbleBeast() {
   });
 
   const bodyMesh = new THREE.Mesh(getSculptedBeastBodyGeo(), doughMat);
-  bodyMesh.castShadow = true;
+  bodyMesh.castShadow = false;
   bodyMesh.receiveShadow = true;
   bodyPivot.add(bodyMesh);
 
   // 20 Real 3D Sculpted Glossy Dark-Chocolate Chunks embedded around the dough!
-  const chocoMat = new THREE.MeshPhysicalMaterial({
+  const chocoMat = makeStdMat({
     color: 0x32180c,
     roughness: 0.28,
     metalness: 0.04,
@@ -1287,13 +1299,13 @@ export function createCrumbleBeast() {
     chip.position.set(cx, cy, cz);
     chip.scale.set(cs * 1.15, cs * 0.85, cs * 0.72);
     chip.lookAt(cx * 2, cy * 2, cz * 2);
-    chip.castShadow = true;
+    chip.castShadow = false;
     bodyPivot.add(chip);
   }
 
   // Big Expressive Cute-Scary Cartoon Eyes + Chunky Furrowed Brows
-  const eyeWhiteMat = new THREE.MeshPhysicalMaterial({ color: 0xfffcf5, roughness: 0.12, clearcoat: 0.95 });
-  const pupilMat = new THREE.MeshPhysicalMaterial({ color: 0x160c08, roughness: 0.06, clearcoat: 1.0 });
+  const eyeWhiteMat = makeStdMat({ color: 0xfffcf5, roughness: 0.12, clearcoat: 0.95 });
+  const pupilMat = makeStdMat({ color: 0x160c08, roughness: 0.06, clearcoat: 1.0 });
   const catchMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const browMat = new THREE.MeshStandardMaterial({ color: 0x5c2e14, roughness: 0.62 });
 
@@ -1362,12 +1374,12 @@ export function createCrumbleBeast() {
     upper.rotation.z = s * 0.48;
     upper.rotation.x = 0.55;
     upper.position.set(s * 0.28, -0.05, 0.32);
-    upper.castShadow = true;
+    upper.castShadow = false;
     armPivot.add(upper);
 
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.30, 16, 14), doughMat);
     hand.position.set(s * 0.52, -0.08, 0.68);
-    hand.castShadow = true;
+    hand.castShadow = false;
     armPivot.add(hand);
 
     for (let f = -1; f <= 1; f++) {
@@ -1386,7 +1398,7 @@ export function createCrumbleBeast() {
     const foot = new THREE.Mesh(new THREE.SphereGeometry(0.38, 16, 12), doughMat);
     foot.scale.set(0.95, 0.62, 1.35);
     foot.position.set(s * 0.65, 0.24, 0.15);
-    foot.castShadow = true;
+    foot.castShadow = false;
     root.add(foot);
     feet.push({ foot, s });
   }
@@ -1446,7 +1458,7 @@ export function createMother() {
   const plushSet = getPlushSet(3, 3);
 
   // Richer warm dusty-coral dress & oatmeal-cream knit cardigan (zero white washout against cream walls!)
-  const dressMat = new THREE.MeshPhysicalMaterial({
+  const dressMat = makeStdMat({
     color: 0xe28374,
     normalMap: plushSet.normalMap,
     normalScale: new THREE.Vector2(0.18, 0.18),
@@ -1456,7 +1468,7 @@ export function createMother() {
     sheenColor: new THREE.Color(0xffd6cc)
   });
 
-  const cardiganMat = new THREE.MeshPhysicalMaterial({
+  const cardiganMat = makeStdMat({
     color: 0xf2dfc9,
     normalMap: plushSet.normalMap,
     normalScale: new THREE.Vector2(0.28, 0.28),
@@ -1466,13 +1478,13 @@ export function createMother() {
     sheenColor: new THREE.Color(0xfff4e6)
   });
 
-  const ribbonMat = new THREE.MeshPhysicalMaterial({
+  const ribbonMat = makeStdMat({
     color: 0xe86c7c,
     roughness: 0.45,
     sheen: 0.75
   });
 
-  const hairMat = new THREE.MeshPhysicalMaterial({
+  const hairMat = makeStdMat({
     color: 0x3b1f12,
     roughness: 0.38,
     sheen: 0.72,
@@ -1492,7 +1504,7 @@ export function createMother() {
   const skirtBase = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.60, 0.70, 28), dressMat);
   skirtBase.position.set(0, 0.35, -0.04);
   skirtBase.scale.set(1.06, 1.0, 1.12);
-  skirtBase.castShadow = true;
+  skirtBase.castShadow = false;
   skirtBase.receiveShadow = true;
   lowerGroup.add(skirtBase);
 
@@ -1500,7 +1512,7 @@ export function createMother() {
     const kneeFold = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 14), dressMat);
     kneeFold.scale.set(0.95, 0.72, 1.35);
     kneeFold.position.set(s * 0.20, 0.16, 0.22);
-    kneeFold.castShadow = true;
+    kneeFold.castShadow = false;
     lowerGroup.add(kneeFold);
   }
 
@@ -1519,7 +1531,7 @@ export function createMother() {
   for (const s of [-1, 1]) {
     const panel = new THREE.Mesh(new RoundedBoxGeometry(0.23, 0.54, 0.35, 4, 0.08), cardiganMat);
     panel.position.set(s * 0.165, 0.30, -0.02);
-    panel.castShadow = true;
+    panel.castShadow = false;
     spinePivot.add(panel);
   }
   const backShawl = new THREE.Mesh(new RoundedBoxGeometry(0.48, 0.50, 0.18, 4, 0.07), cardiganMat);
@@ -1554,7 +1566,7 @@ export function createMother() {
   }
   headGeo.computeVertexNormals();
   const momHead = new THREE.Mesh(headGeo, headSkinMat);
-  momHead.castShadow = true;
+  momHead.castShadow = false;
   headPivot.add(momHead);
 
   // Warm chestnut hair: sculpted crown + sweeping forehead bangs + lush face-framing waves + satin-tied bun!
@@ -1565,14 +1577,14 @@ export function createMother() {
   momHairCap.scale.set(1.05, 1.10, 1.06);
   momHairCap.position.set(0, 0.045, -0.045);
   momHairCap.rotation.x = -0.46;
-  momHairCap.castShadow = true;
+  momHairCap.castShadow = false;
   headPivot.add(momHairCap);
 
   // Full soft back-of-head hair volume behind ears (visible cleanly behind face-framing waves)
   const momHairBack = new THREE.Mesh(new THREE.SphereGeometry(0.255, 22, 18), hairMat);
   momHairBack.scale.set(1.02, 1.08, 0.88);
   momHairBack.position.set(0, -0.01, -0.085);
-  momHairBack.castShadow = true;
+  momHairBack.castShadow = false;
   headPivot.add(momHairBack);
 
   // Soft side-swept forehead bangs framing brow cleanly without shading eyes!
@@ -1593,7 +1605,7 @@ export function createMother() {
   const bun = new THREE.Mesh(new THREE.SphereGeometry(0.155, 20, 16), hairMat);
   bun.scale.set(1.08, 0.96, 0.96);
   bun.position.set(0, -0.01, -0.255);
-  bun.castShadow = true;
+  bun.castShadow = false;
   headPivot.add(bun);
 
   const scrunchie = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.024, 10, 20), ribbonMat);
@@ -1611,7 +1623,7 @@ export function createMother() {
   }
 
   // Soft ears & pearl stud earrings
-  const pearlMat = new THREE.MeshPhysicalMaterial({ color: 0xfffaf2, roughness: 0.12, clearcoat: 0.9 });
+  const pearlMat = makeStdMat({ color: 0xfffaf2, roughness: 0.12, clearcoat: 0.9 });
   for (const s of [-1, 1]) {
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), skinMat);
     ear.scale.set(0.45, 1.0, 0.8);
@@ -1692,7 +1704,7 @@ export function createMother() {
 
     const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.082, 0.24, 10, 14), cardiganMat);
     sleeve.position.y = -0.16;
-    sleeve.castShadow = true;
+    sleeve.castShadow = false;
     sh.add(sleeve);
 
     const el = new THREE.Group();
@@ -1701,7 +1713,7 @@ export function createMother() {
 
     const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.060, 0.24, 10, 14), skinMat);
     fore.position.y = -0.14;
-    fore.castShadow = true;
+    fore.castShadow = false;
     el.add(fore);
 
     const handG = new THREE.Group();
@@ -1748,7 +1760,7 @@ export function createMother() {
   ];
   const wrapCurve = new THREE.CatmullRomCurve3(wrapPts);
   const wrapUpper = new THREE.Mesh(new THREE.TubeGeometry(wrapCurve, 28, 0.062, 10, false), cardiganMat);
-  wrapUpper.castShadow = true;
+  wrapUpper.castShadow = false;
   hugWrap.add(wrapUpper);
   const wrapHand = new THREE.Group();
   wrapHand.position.copy(wrapPts[wrapPts.length - 1]);

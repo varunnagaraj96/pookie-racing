@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LANE_X, TIERS, ROOMS, RIVALS, ECONOMY } from './config.js';
-import { SWITCHES, URL_FLAGS, setLevel, onSwitchesChange, createRng } from './switches.js';
+import { SWITCHES, IS_MOBILE, URL_FLAGS, setLevel, setQuality, onSwitchesChange, createRng } from './switches.js';
 import { loadPolyHavenHDRI } from './textures.js';
 import { preloadAllModels } from './models.js';
 import { createBaby, createCrumbleBeast, createMother } from './characters.js';
@@ -19,11 +19,12 @@ function loadSave() {
       const parsed = JSON.parse(raw);
       return {
         wallet: typeof parsed.wallet === 'number' ? parsed.wallet : ECONOMY.starterWallet,
-        stars: parsed.stars && typeof parsed.stars === 'object' ? parsed.stars : {}
+        stars: parsed.stars && typeof parsed.stars === 'object' ? parsed.stars : {},
+        bestTimes: parsed.bestTimes && typeof parsed.bestTimes === 'object' ? parsed.bestTimes : {}
       };
     }
   } catch (_) {}
-  return { wallet: ECONOMY.starterWallet, stars: {} };
+  return { wallet: ECONOMY.starterWallet, stars: {}, bestTimes: {} };
 }
 
 function writeSave(save) {
@@ -43,9 +44,9 @@ export function startPookieRacing() {
     antialias: true,
     powerPreference: 'high-performance'
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.35 : 1.5));
   renderer.shadowMap.enabled = SWITCHES.shadows;
-  renderer.shadowMap.type = THREE.VSMShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
 
@@ -57,17 +58,15 @@ export function startPookieRacing() {
   // Primary directional sun light (tightly fitted shadow frustum follows player!)
   const sunLight = new THREE.DirectionalLight(0xfff1d6, 3.0);
   sunLight.castShadow = SWITCHES.shadows;
-  const isMobile = /Mobi|Android|iPhone/i.test(navigator.userAgent);
-  const shadowSize = isMobile ? 1024 : 2048;
+  const shadowSize = (IS_MOBILE || SWITCHES.quality !== 'ultra') ? 512 : 1024;
   sunLight.shadow.mapSize.set(shadowSize, shadowSize);
-  sunLight.shadow.camera.near = 1;
-  sunLight.shadow.camera.far = 75;
-  sunLight.shadow.camera.left = -24;
-  sunLight.shadow.camera.right = 24;
-  sunLight.shadow.camera.top = 30;
-  sunLight.shadow.camera.bottom = -20;
-  sunLight.shadow.bias = -0.0004;
-  sunLight.shadow.radius = 4;
+  sunLight.shadow.camera.near = 2;
+  sunLight.shadow.camera.far = 52;
+  sunLight.shadow.camera.left = -12;
+  sunLight.shadow.camera.right = 12;
+  sunLight.shadow.camera.top = 22;
+  sunLight.shadow.camera.bottom = -8;
+  sunLight.shadow.bias = -0.0008;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
@@ -77,7 +76,7 @@ export function startPookieRacing() {
   bounceLight.position.set(16, 12, -10);
   scene.add(bounceLight);
 
-  const particles = new ParticlePool(scene, 1600);
+  const particles = new ParticlePool(scene, 360, 150);
   const post = createPostPipeline(renderer, scene, camera);
 
   // Persistent save state
@@ -128,6 +127,12 @@ export function startPookieRacing() {
   let hudAccum = 0;
   let camShake = 0;
   let hitStopTimer = 0;
+  let paused = false;
+  let countdownTimer = 0;
+  let lastCountdownLabel = '';
+  let turboStartWindow = false;
+  let turboStartTriggered = false;
+  let prevPlace = 5;
 
   // Player physics state
   const player = {
@@ -146,12 +151,17 @@ export function startPookieRacing() {
     turboReady: false,
     crying: false,
     missedGates: 0,
-    pacifierLeft: ECONOMY.pacifierTapsNeeded,
+    pacifierLeft: ECONOMY.pacifierTaps,
     coinStreak: 0,
+    comboCount: 0,
+    comboTimer: 0,
+    comboMult: 1,
     coinsEarned: 0,
     jumpBuffer: 0,
     cryGraceTimer: 0,
-    bumpCooldown: 0
+    bumpCooldown: 0,
+    squashY: 1.0,
+    wasAirborne: false
   };
 
   let beastZ = -14;
@@ -201,13 +211,20 @@ export function startPookieRacing() {
     player.turboReady = false;
     player.crying = false;
     player.missedGates = 0;
-    player.pacifierLeft = ECONOMY.pacifierTapsNeeded;
+    player.pacifierLeft = ECONOMY.pacifierTaps;
     player.coinStreak = 0;
+    player.comboCount = 0;
+    player.comboTimer = 0;
+    player.comboMult = 1;
     player.coinsEarned = 0;
     player.jumpBuffer = 0;
     player.cryGraceTimer = 0;
     player.bumpCooldown = 0;
+    player.squashY = 1.0;
+    player.wasAirborne = false;
+    prevPlace = 1;
     playerChar.setTierVisual(0, false);
+    playerChar.root.scale.set(1, 1, 1);
     playerChar.root.position.set(player.x, 0, 0);
     playerChar.root.rotation.set(0, 0, 0);
 
@@ -255,44 +272,32 @@ export function startPookieRacing() {
       loadRoom(roomId);
     },
     onStartRace(roomId) {
-      sound.unlock();
-      loadRoom(roomId, true);
-      mode = 'racing';
-      raceTime = 0;
-      ui.showRaceHUD(ROOMS[roomId]);
-      ui.showToast(`🏁 GO! Crawl & grab Power-Up Gates!`, 1700);
+      beginRace(roomId, false);
     },
     onReturnMenu() {
       sound.stopCryLoop();
+      paused = false;
+      countdownTimer = 0;
+      ui.showCountdown('');
       mode = 'menu';
       loadRoom(currentRoomId, Boolean(URL_FLAGS.autoStart));
-      ui.showMenu(save.wallet, save.stars, currentRoomId);
+      ui.showMenu(save.wallet, save.stars, currentRoomId, save.bestTimes);
     },
     onToggleMute() {
       sound.setMuted(!sound.muted);
       return sound.muted;
     },
+    onTogglePause(forceState) {
+      if (mode !== 'racing' || player.crying) return;
+      paused = typeof forceState === 'boolean' ? forceState : !paused;
+      ui.setPaused(paused);
+    },
     onResize: handleResize,
-    onMoveLane(dir) {
-      if (mode !== 'racing' || player.crying) return;
-      const next = Math.max(0, Math.min(2, player.lane + dir));
-      if (next !== player.lane) {
-        player.lane = next;
-        sound.playLaneSwap();
-      }
-    },
-    onJump() {
-      jumpPlayer();
-    },
-    onTurbo() {
-      if (mode !== 'racing' || player.crying) return;
-      if (player.tier === 5 && player.turboReady) {
-        player.turboReady = false;
-        player.turboTimer = 4.0;
-        sound.playTurbo();
-        ui.showToast('🚀 ROCKET TURBO BURST!', 1500);
-      }
-    },
+    onLeft() { moveLane(-1); },
+    onRight() { moveLane(1); },
+    onMoveLane(dir) { moveLane(dir); },
+    onJump() { jumpPlayer(); },
+    onTurbo() { turboPlayer(); },
     onFeed(kind) {
       if (mode !== 'racing' || !player.crying) return;
       if (kind === 'milk') {
@@ -307,7 +312,7 @@ export function startPookieRacing() {
         recoverFromCry(Math.min(5, player.tier + 1), 2.5, '🍪 Golden Biscuit! +1 Tier + Shield!');
       } else if (kind === 'pacifier') {
         player.pacifierLeft -= 1;
-        sound.playPacifierPop(ECONOMY.pacifierTapsNeeded - player.pacifierLeft);
+        sound.playPacifierPop(ECONOMY.pacifierTaps - player.pacifierLeft);
         if (player.pacifierLeft <= 0) {
           recoverFromCry(player.tier, 0, '👶 Pacifier worked! Keep crawling!');
         } else {
@@ -317,10 +322,37 @@ export function startPookieRacing() {
     }
   });
 
+  function beginRace(roomId, skipCountdown = false) {
+    sound.unlock();
+    sound.stopCryLoop();
+    paused = false;
+    ui.setPaused(false);
+    particles.clear();
+    loadRoom(roomId, true);
+    mode = 'racing';
+    raceTime = 0;
+    ui.showRaceHUD(ROOMS[roomId]);
+    const isPortrait = camera.aspect < 0.85;
+    camera.position.set(0, isPortrait ? 2.48 : 2.15, isPortrait ? -5.25 : -4.85);
+    camera.lookAt(0, isPortrait ? 1.12 : 1.18, 12.2);
+    if (skipCountdown) {
+      countdownTimer = 0;
+      lastCountdownLabel = '';
+      turboStartWindow = false;
+      turboStartTriggered = false;
+      ui.showCountdown('');
+    } else {
+      countdownTimer = 1.05; // super snappy 3-2-1-GO! (~1.05s total)
+      lastCountdownLabel = '';
+      turboStartWindow = false;
+      turboStartTriggered = false;
+    }
+  }
+
   function recoverFromCry(newTier, shieldSec, msg) {
     player.crying = false;
     player.missedGates = 0;
-    player.pacifierLeft = ECONOMY.pacifierTapsNeeded;
+    player.pacifierLeft = ECONOMY.pacifierTaps;
     player.tier = newTier;
     if (shieldSec > 0) {
       player.hasShield = true;
@@ -341,7 +373,7 @@ export function startPookieRacing() {
   function triggerCrying(reasonText = 'Missed rewards! Baby wants a snack!') {
     if (player.crying || mode !== 'racing') return;
     player.crying = true;
-    player.pacifierLeft = ECONOMY.pacifierTapsNeeded;
+    player.pacifierLeft = ECONOMY.pacifierTaps;
     sound.startCryLoop();
     ui.updateCryModal(true, save.wallet, player.pacifierLeft);
     ui.showToast(`😭 ${reasonText}`, 1700);
@@ -358,7 +390,7 @@ export function startPookieRacing() {
       if (rc.char.skinMat) rc.char.skinMat.emissiveIntensity = SWITCHES.pbr ? 0.10 : 0.0;
     });
     if (currentWorld) currentWorld.syncSwitches();
-    post.syncSwitches();
+    handleResize();
   });
 
   // Keyboard controls + LEVEL 0..10 live hotkeys
@@ -372,6 +404,11 @@ export function startPookieRacing() {
       if (!e.repeat) jumpPlayer();
     } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') {
       if (!e.repeat) turboPlayer();
+    } else if (e.code === 'Escape' || e.code === 'KeyP') {
+      if (!e.repeat && mode === 'racing' && !player.crying) {
+        paused = !paused;
+        ui.setPaused(paused);
+      }
     } else if (e.key >= '0' && e.key <= '9') {
       setLevel(parseInt(e.key, 10));
     } else if (e.key === '-' || e.key === '=' || e.key === '+') {
@@ -380,22 +417,38 @@ export function startPookieRacing() {
   });
 
   function moveLane(dir) {
-    if (mode !== 'racing' || player.crying) return;
+    if (mode !== 'racing' || player.crying || paused) return;
     const next = Math.max(0, Math.min(2, player.lane + dir));
     if (next !== player.lane) {
       player.lane = next;
       sound.playLaneSwap();
+      if (player.y <= 0.05) {
+        particles.burst(player.x, 0.12, player.z - 0.1, [0xfff0d6, 0xe8d5be], 4, 2.2, 0.28, 0.55, 5.0);
+      }
     }
   }
   function jumpPlayer() {
-    if (mode !== 'racing' || player.crying) return;
+    if (mode !== 'racing' || player.crying || paused) return;
+    // Turbo Start Boost if player taps Hop/Space during '1' or 'GO!'
+    if (countdownTimer > 0) {
+      if (turboStartWindow && !turboStartTriggered) {
+        turboStartTriggered = true;
+        player.boostTimer = Math.max(player.boostTimer, 1.5);
+        sound.playTurbo();
+        ui.showPopup('⚡ TURBO START!', 'turbo');
+        particles.burst(player.x, 0.7, player.z, [0xffd166, 0xa855f7, 0xffffff], 18, 4.8, 0.6, 0.95);
+      }
+      return;
+    }
     if (player.y <= 0.04) {
       player.vy = TIERS[player.tier].jumpVel;
       player.jumpBuffer = 0;
+      player.squashY = 1.18;
+      player.wasAirborne = true;
       sound.playJump();
     } else {
-      // 150 ms jump input buffer so tapping Hop right before landing feels snappy!
-      player.jumpBuffer = 0.15;
+      // 160 ms jump input buffer so tapping Hop right before landing feels silky!
+      player.jumpBuffer = 0.16;
     }
   }
   function turboPlayer() {
@@ -485,7 +538,7 @@ export function startPookieRacing() {
       let targetSpeed = TIERS[player.tier].speed * floorMult;
       if (player.slowTimer > 0) targetSpeed *= 0.52;
       if (player.boostTimer > 0) targetSpeed *= 1.38;
-      if (player.turboTimer > 0) targetSpeed *= 1.48;
+      if (player.turboTimer > 0) targetSpeed *= 1.25;
 
       // Room signature zones
       for (const zn of ent.zones) {
@@ -505,24 +558,44 @@ export function startPookieRacing() {
 
       // Smooth lane lerp
       const targetX = LANE_X[player.lane];
-      player.x += (targetX - player.x) * Math.min(1, dt * 11);
+      player.x += (targetX - player.x) * Math.min(1, dt * 16);
 
       if (player.cryGraceTimer > 0) player.cryGraceTimer = Math.max(0, player.cryGraceTimer - dt);
       if (player.bumpCooldown > 0) player.bumpCooldown = Math.max(0, player.bumpCooldown - dt);
       if (player.jumpBuffer > 0) player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
 
-      // Jump gravity + buffered instant hop on touchdown
+      // Snappy jump gravity + landing squash & dust puff + buffered instant hop
       if (player.y > 0 || player.vy > 0) {
-        player.vy -= 21 * dt;
+        player.vy -= 26 * dt;
         player.y += player.vy * dt;
         if (player.y <= 0) {
           player.y = 0;
           player.vy = 0;
+          if (player.wasAirborne) {
+            player.wasAirborne = false;
+            player.squashY = 0.82;
+            particles.burst(player.x, 0.1, player.z, [0xfff2dc, 0xe8d5be], 5, 2.4, 0.30, 0.6, 6.0);
+          }
           if (player.jumpBuffer > 0) {
             player.vy = TIERS[player.tier].jumpVel;
             player.jumpBuffer = 0;
+            player.squashY = 1.18;
+            player.wasAirborne = true;
             sound.playJump();
           }
+        }
+      }
+      // Smoothly spring squash-and-stretch back to 1.0
+      player.squashY += (1.0 - player.squashY) * Math.min(1, dt * 14);
+      const sxz = 1.0 / Math.sqrt(Math.max(0.7, player.squashY));
+      playerChar.root.scale.set(sxz, player.squashY, sxz);
+
+      // Decay coin combo timer
+      if (player.comboTimer > 0) {
+        player.comboTimer -= dt;
+        if (player.comboTimer <= 0) {
+          player.comboCount = 0;
+          player.comboMult = 1;
         }
       }
 
@@ -559,16 +632,21 @@ export function startPookieRacing() {
         c.collected = true;
         c.mesh.visible = false;
         player.coinStreak += 1;
-        let bonus = ECONOMY.coinValue;
+        player.comboCount += 1;
+        player.comboTimer = 3.2;
+        player.comboMult = player.comboCount >= 14 ? 5 : player.comboCount >= 8 ? 3 : player.comboCount >= 4 ? 2 : 1;
+        let bonus = ECONOMY.coinValue * player.comboMult;
         if (player.coinStreak % ECONOMY.streakLength === 0) {
           bonus += ECONOMY.streakBonus;
-          ui.showToast(`✨ 5-Coin Streak! +${bonus} 🪙`, 1100);
+          ui.showPopup(`🔥 ${player.comboMult}× STREAK! +${bonus}`, 'gold');
+        } else if (player.comboMult > 1) {
+          ui.showPopup(`+${bonus} (${player.comboMult}×)`, 'gold');
         }
         save.wallet += bonus;
         player.coinsEarned += bonus;
         writeSave(save);
-        sound.playCoin(player.coinStreak % 6);
-        particles.burst(c.x, 0.8, c.z, [0xffd166, 0xfff3b0, 0xffa800], 10, 3.6, 0.5, 0.85);
+        sound.playCoin(player.comboCount);
+        particles.burst(c.x, 0.8, c.z, [0xffd166, 0xfff3b0, 0xffa800], 8, 3.4, 0.45, 0.8);
       }
     }
 
@@ -586,7 +664,8 @@ export function startPookieRacing() {
         if (nextTier === 5) player.turboReady = true;
         playerChar.setTierVisual(player.tier, player.hasShield);
         sound.playPowerUp(player.tier);
-        ui.showToast(`${TIERS[player.tier].icon} UPGRADE: ${TIERS[player.tier].name}!`, 1500);
+        ui.showPopup(`${TIERS[player.tier].icon} ${TIERS[player.tier].name.toUpperCase()}!`, 'turbo');
+        ui.showToast(`${TIERS[player.tier].icon} UPGRADE: ${TIERS[player.tier].name}!`, 1300);
         particles.burst(player.x, 1.1, player.z, [TIERS[player.tier].color, 0xffffff, 0xffca3a], 24, 5.5, 0.75, 1.1);
       } else if (!gt.passed && player.z > gt.z + 2.2) {
         gt.passed = true;
@@ -609,26 +688,38 @@ export function startPookieRacing() {
       }
       if (h.hit) continue;
       const hx = h.mesh.position.x;
-      if (Math.abs(h.z - player.z) < 1.0 && Math.abs(hx - player.x) < 0.95 && player.y < 0.62) {
+      if (Math.abs(h.z - player.z) < 1.0 && Math.abs(hx - player.x) < 0.95 && player.y < 0.56) {
         h.hit = true;
         h.mesh.visible = false;
         if (player.hasShield) {
           player.hasShield = false;
           playerChar.setTierVisual(player.tier, false);
-          hitStopTimer = 0.045;
-          camShake = 0.22;
+          hitStopTimer = 0.04;
+          camShake = 0.20;
           sound.playShieldBlock();
-          ui.showToast('🛡️ Bumper Shield absorbed the crash!', 1200);
-          particles.burst(player.x, 0.7, player.z, [0x38bdf8, 0xffffff], 16, 4.5);
+          ui.showPopup('🛡️ SHIELD SAVED!', 'shield');
+          particles.burst(player.x, 0.7, player.z, [0x38bdf8, 0xffffff], 14, 4.4);
         } else {
-          player.slowTimer = 1.15;
+          player.slowTimer = 0.95;
           player.coinStreak = 0;
-          camShake = 0.42;
-          hitStopTimer = 0.06;
+          player.comboCount = 0;
+          player.comboMult = 1;
+          camShake = 0.36;
+          hitStopTimer = 0.05;
           sound.playBonk();
-          ui.showToast('💥 Toy Hurdle Bonk!', 950);
-          particles.burst(player.x, 0.6, player.z, [0xff595e, 0xffca3a, 0x1982c4], 16, 4.8);
+          ui.showToast('💥 Toy Hurdle Bonk!', 850);
+          particles.burst(player.x, 0.6, player.z, [0xff595e, 0xffca3a, 0x1982c4], 14, 4.5);
         }
+      } else if (!h.hopped && Math.abs(h.z - player.z) < 0.95 && Math.abs(hx - player.x) < 1.15 && player.y >= 0.56) {
+        h.hopped = true;
+        const hopBonus = ECONOMY.niceHopBonus;
+        save.wallet += hopBonus;
+        player.coinsEarned += hopBonus;
+        writeSave(save);
+        player.boostTimer = Math.max(player.boostTimer, 0.55);
+        sound.playNiceHop();
+        ui.showPopup(`✨ NICE HOP! +${hopBonus}`, 'hop');
+        particles.burst(player.x, player.y + 0.3, player.z, [0x38d39f, 0xffd166, 0xffffff], 12, 4.0, 0.5, 0.85);
       }
     }
 
@@ -787,7 +878,7 @@ export function startPookieRacing() {
 
     // Crumble Beast elastic chase AI!
     const beastTargetSpeed = player.crying
-      ? Math.max(5.5, TIERS[player.tier].speed * 0.72)
+      ? 3.2
       : TIERS[Math.min(4, player.tier)].speed * floorMult * 0.94;
     const distBehind = player.z - beastZ;
     let bSpeed = beastTargetSpeed;
@@ -830,6 +921,8 @@ export function startPookieRacing() {
         reward: player.coinsEarned,
         stars: 0,
         roomName: room.name,
+        bestTimeSec: save.bestTimes ? save.bestTimes[currentRoomId] : null,
+        isNewBest: false,
         caughtByBeast: true
       });
       return;
@@ -845,6 +938,10 @@ export function startPookieRacing() {
       const stars = finishPlace === 1 ? 3 : finishPlace === 2 ? 2 : 1;
       save.wallet += prize;
       save.stars[currentRoomId] = Math.max(save.stars[currentRoomId] || 0, stars);
+      if (!save.bestTimes) save.bestTimes = {};
+      const prevBest = save.bestTimes[currentRoomId];
+      const isNewBest = !prevBest || raceTime < prevBest;
+      if (isNewBest) save.bestTimes[currentRoomId] = Number(raceTime.toFixed(2));
       writeSave(save);
 
       // Position Mom (right) & Pookie (left) side-by-side cheek-to-cheek at nearly equal Z so BOTH smiling faces are 100% clear!
@@ -865,6 +962,8 @@ export function startPookieRacing() {
       ui.showFinish({
         place: finishPlace,
         timeSec: raceTime,
+        bestTimeSec: save.bestTimes[currentRoomId],
+        isNewBest,
         reward: prize + player.coinsEarned,
         stars,
         roomName: room.name,
@@ -873,23 +972,40 @@ export function startPookieRacing() {
       return;
     }
 
-    // Compute live ranking
+    // Compute live ranking + OVERTAKE! celebration
     const place = 1 + rivals.filter((r) => r.z > player.z).length;
+    if (place < prevPlace && raceTime > 2.0) {
+      sound.playOvertake();
+      ui.showPopup('🔥 OVERTAKE!', 'overtake');
+    }
+    prevPlace = place;
+
+    const speedLineAmt = player.turboTimer > 0
+      ? 0.95
+      : player.boostTimer > 0
+        ? 0.65
+        : Math.max(0, Math.min(0.6, (player.speed - 17.5) / 10));
+
     hudAccum += dt;
-    if (hudAccum >= 0.06) {
+    if (hudAccum >= 0.08) {
       hudAccum = 0;
       ui.updateHUD({
         place,
         tier: player.tier,
         speed: player.speed,
+        comboMult: player.comboMult,
+        comboCount: player.comboCount,
+        paused,
+        speed: player.speed,
         wallet: save.wallet,
-        floorMult,
         progress,
         beastProgress: Math.max(0, beastZ / room.length),
         distLeft: room.length - player.z,
         beastClose: (player.z - beastZ) < 8.5,
         turboReady: player.turboReady,
-        slowed: player.slowTimer > 0
+        comboMult: player.comboMult,
+        comboCount: player.comboCount,
+        speedLineAmt
       });
     }
   }
@@ -908,7 +1024,22 @@ export function startPookieRacing() {
     const dt = rawDt * timeScale;
     animTime += dt;
 
-    if (hitStopTimer > 0) {
+    if (paused && mode === 'racing') {
+      // Frozen while paused; still render crisp frame
+    } else if (mode === 'racing' && countdownTimer > 0) {
+      countdownTimer -= rawDt;
+      const lbl = countdownTimer > 0.70 ? '3' : countdownTimer > 0.35 ? '2' : countdownTimer > 0.0 ? '1' : 'GO!';
+      turboStartWindow = countdownTimer <= 0.42;
+      if (lbl !== lastCountdownLabel) {
+        lastCountdownLabel = lbl;
+        ui.showCountdown(lbl);
+        sound.playCountdown(lbl === 'GO!' ? 'GO' : parseInt(lbl, 10));
+      }
+      if (countdownTimer <= 0) {
+        countdownTimer = 0;
+        window.setTimeout(() => ui.showCountdown(''), 340);
+      }
+    } else if (hitStopTimer > 0) {
       hitStopTimer -= rawDt;
     } else if (mode === 'racing') {
       accum += rawDt;
@@ -1003,24 +1134,9 @@ export function startPookieRacing() {
       camera.updateProjectionMatrix();
     }
 
-    // Hide only pickups that have already passed behind the baby (so coins/gates NEVER vanish in front of you!)
-    if (currentWorld && mode === 'racing') {
-      const hideBehindCamera = (mesh, done) => {
-        if (done) { mesh.visible = false; return; }
-        if (mesh.position.z < player.z - 0.55) {
-          mesh.visible = false;
-          return;
-        }
-        const dx = mesh.position.x - camera.position.x;
-        const dy = mesh.position.y - camera.position.y;
-        const dz = mesh.position.z - camera.position.z;
-        camera.getWorldDirection(_pickupFwd);
-        const depth = dx * _pickupFwd.x + dy * _pickupFwd.y + dz * _pickupFwd.z;
-        mesh.visible = depth > 3.2;
-      };
-      for (const c of currentWorld.entities.coins) hideBehindCamera(c.mesh, c.collected);
-      for (const gt of currentWorld.entities.gates) hideBehindCamera(gt.mesh, gt.collected);
-      for (const cd of currentWorld.entities.candies) hideBehindCamera(cd.mesh, cd.hit);
+    // v6 Distance culling: only render ~105m corridor window around camera/player!
+    if (currentWorld) {
+      currentWorld.cull(mode === 'menu' ? 0 : focusZ, mode === 'hug');
     }
 
     const speedFactor = mode === 'racing'
@@ -1053,6 +1169,10 @@ export function startPookieRacing() {
         mode,
         roomId: currentRoomId,
         tier: player.tier,
+        speed: player.speed,
+        comboMult: player.comboMult,
+        comboCount: player.comboCount,
+        paused,
         lane: player.lane,
         x: player.x,
         y: player.y,
@@ -1069,16 +1189,23 @@ export function startPookieRacing() {
     },
     setLevel,
     loadRoom: (id) => { loadRoom(id, false); if (mode === 'menu') ui.showMenu(save.wallet, save.stars, id); },
-    startRace: (id = 0) => {
-      sound.stopCryLoop();
-      loadRoom(id, true);
-      mode = 'racing';
-      raceTime = 0;
-      ui.showRaceHUD(ROOMS[id]);
-      const isPortrait = camera.aspect < 0.85;
-      camera.position.set(0, isPortrait ? 2.48 : 2.15, isPortrait ? -5.25 : -4.85);
-      camera.lookAt(0, isPortrait ? 1.12 : 1.18, 12.2);
+    startRace: (id = 0, skipCountdown = true) => {
+      beginRace(id, skipCountdown);
     },
+    setQuality,
+    togglePause: (p) => {
+      if (mode !== 'racing') return;
+      paused = typeof p === 'boolean' ? p : !paused;
+      ui.setPaused(paused);
+    },
+    getPerf: () => ({
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      geometries: renderer.info.memory.geometries,
+      textures: renderer.info.memory.textures,
+      quality: SWITCHES.quality,
+      fps: post.getFPS()
+    }),
     setTier: (t, turbo = false) => {
       player.tier = Math.max(0, Math.min(5, t));
       player.hasShield = player.tier === 4;
@@ -1099,7 +1226,7 @@ export function startPookieRacing() {
       beastChar.root.position.set(player.x * 0.4, 0, beastZ);
     },
     triggerCry: () => {
-      beastZ = player.z - 4.6;
+      beastZ = player.z - 5.4;
       beastChar.root.position.set(-0.35, 0, beastZ);
       triggerCrying('Missed rewards! Feed Pookie!');
       camera.position.set(player.x + 1.85, 1.62, player.z + 3.65);
@@ -1125,7 +1252,7 @@ export function startPookieRacing() {
     mode = 'racing';
     ui.showRaceHUD(ROOMS[currentRoomId]);
   } else {
-    ui.showMenu(save.wallet, save.stars, currentRoomId);
+    ui.showMenu(save.wallet, save.stars, currentRoomId, save.bestTimes);
   }
   requestAnimationFrame(frame);
 }

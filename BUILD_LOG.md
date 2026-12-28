@@ -332,3 +332,21 @@ After reviewing v2 honestly at ~5/10 (corridor feel, flat lighting, box/blob toy
   - Added 150 ms jump input buffer, forgiving hurdle clearance (`y < 0.62`), 2.5 s post-crying recovery grace + boost, Crumble Beast proximity camera rumble + pulsing danger vignette, and repositioned the beast warning banner below the HUD progress bar so it never blocks the track.
   - Adjusted Mom's right arm in the Mother's Hug finale for a warmer two-armed embrace.
 - **Verification**: `scripts/e2e-v5.mjs` passed on Desktop (`1280×720`) and Mobile Touch (`390×844`, `hasTouch: true`) with verified screen-space steering (`screenX` left/right), 16 s active race zero-overlap (`minBabyDist = 1.84 m`), and `0` console/page errors.
+
+---
+
+## v6 — Mobile 60 FPS Performance Overhaul, 2× Faster Crawl & Arcade Juice (2026-12-28)
+- **GPU & Mobile Performance Overhaul:**
+  - Bypassed `EffectComposer` / `UnrealBloomPass` / `CinemaGradeShader` and planar `Reflector` in default **Smooth** mode (rendering directly through native `WebGLRenderer` with `ACESFilmicToneMapping` + glossy PBR floors), with a `Smooth / Ultra` quality toggle on the menu.
+  - Switched `VSMShadowMap` → `PCFShadowMap` (`512×512` Smooth / `1024×1024` Desktop Ultra) with a tight player-following shadow frustum (`±12 m`).
+  - Converted all 47 `MeshPhysicalMaterial` instances (`characters.js` & `world.js`) to fast `MeshStandardMaterial`.
+  - Disabled `castShadow` on static decor GLB models, coins, candies, clutter, and small character sub-parts.
+  - Added 32 m Z-chunk distance culling for corridor props, furniture, windows, rugs, and entities (`[focusZ - 16, focusZ + 96]`) and active-count compaction in `ParticlePool`.
+  - **Measured Before → After:** Mobile Kitchen dropped from `1,881 draw calls / 5,107,778 tris` → `281 calls / 652,958 tris` (**-85% calls, -87% tris**); Mobile Nursery dropped from `988 calls / 1,478,979 tris` → `387 calls / 387,056 tris` (**-61% calls, -74% tris**).
+- **2× Faster Crawl & Arcade Speed Curve:**
+  - Tier 0 Crawl raised from `4.5 m/s` → **`9.0 m/s`** with brisk crawl cadence, scaling through Push Walker (`11.5`), Tricycle (`14.2`), Balance Bike (`17.0`), Pedal Toy Car (`20.0`), and Rocket Stroller (`24.0 m/s`, Turbo **`30.0 m/s`**).
+  - Tuned room sprints (`360m–780m`), starter coin line at `14 m`, and first Power-Up Gate at `30 m`.
+- **Legend-Player Arcade Additions:**
+  - Snappy `3-2-1-GO!` launch countdown with **⚡ TURBO START!** boost on GO!
+  - Live Coin Combo multiplier (`2× / 3× / 5×`) with rising WebAudio chimes, **`✨ NICE HOP! +15`** hurdle jump bonus + micro boost, **`🔥 OVERTAKE!`** popups, squash-and-stretch + landing/lane dust puffs, zero-GPU-cost CSS high-speed lines, Pause/Resume modal, and per-room Best Time tracking.
+- **Verification:** `scripts/e2e-v6.mjs` passed on Desktop (`1280×720`) and Mobile Touch (`390×844`) with `0` console errors and `0` page errors; all 6 screenshots in `/workspace/pookie-racing-shots/v6/` visually verified.

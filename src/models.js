@@ -30,7 +30,7 @@ let allReadyPromise = null;
 function prepareScene(root, isSkinned = false) {
   root.traverse((obj) => {
     if (obj.isMesh) {
-      obj.castShadow = true;
+      obj.castShadow = isSkinned;
       obj.receiveShadow = true;
       if (obj.material) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];

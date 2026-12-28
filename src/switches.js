@@ -1,4 +1,4 @@
-// Seeded PRNG + San's 10-Word Realism Stack (LEVEL 0..10) + Quality Presets
+// Seeded PRNG + San's 10-Word Realism Stack (LEVEL 0..10) + Smooth/Ultra Quality Presets
 
 export const REALISM_WORDS = [
   { key: 'hardSurface', label: '1. Hard-Surface' },
@@ -24,14 +24,24 @@ export const URL_FLAGS = {
   debug: params.get('debug') === '1'
 };
 
-// Auto-detect quality tier (Low / High / Ultra)
-const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
-const cores = navigator.hardwareConcurrency || 4;
-const defaultQuality = isMobile && cores <= 4 ? 'low' : isMobile ? 'high' : 'ultra';
+export const IS_MOBILE = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+  (typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
+
+function normalizeQuality(q) {
+  if (q === 'ultra') return 'ultra';
+  if (q === 'smooth' || q === 'low' || q === 'high') return 'smooth';
+  return 'smooth';
+}
+
+// Default to 'smooth' (native ACESFilmic WebGLRenderer, zero Reflector/EffectComposer overhead) so mobile & desktop stay silky 60 FPS!
+const savedQuality = (() => {
+  try { return localStorage.getItem('pookie_quality_v6'); } catch (_) { return null; }
+})();
+const rawQ = params.get('quality') || savedQuality || 'smooth';
 
 export const SWITCHES = {
   LEVEL: URL_FLAGS.level,
-  quality: params.get('quality') || defaultQuality,
+  quality: normalizeQuality(rawQ),
   hardSurface: true,
   pbr: true,
   instancing: true,
@@ -76,10 +86,10 @@ export function setWord(key, value) {
 }
 
 export function setQuality(q) {
-  if (q === 'low' || q === 'high' || q === 'ultra') {
-    SWITCHES.quality = q;
-    notify();
-  }
+  const norm = normalizeQuality(q);
+  SWITCHES.quality = norm;
+  try { localStorage.setItem('pookie_quality_v6', norm); } catch (_) {}
+  notify();
 }
 
 export function onSwitchesChange(fn) {
