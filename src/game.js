@@ -1,0 +1,861 @@
+import * as THREE from 'three';
+import { LANE_X, TIERS, ROOMS, RIVALS, ECONOMY } from './config.js';
+import { SWITCHES, URL_FLAGS, setLevel, onSwitchesChange, createRng } from './switches.js';
+import { createRoomEnvMap } from './textures.js';
+import { createBaby, createCrumbleBeast, createMother } from './characters.js';
+import { buildRoomWorld } from './world.js';
+import { ParticlePool } from './particles.js';
+import { createPostPipeline } from './fx.js';
+import { createUI } from './ui.js';
+import { sound } from './audio.js';
+
+const SAVE_KEY = 'pookie_racing_save_v1';
+
+function loadSave() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        wallet: typeof parsed.wallet === 'number' ? parsed.wallet : ECONOMY.starterWallet,
+        stars: parsed.stars && typeof parsed.stars === 'object' ? parsed.stars : {}
+      };
+    }
+  } catch (_) {}
+  return { wallet: ECONOMY.starterWallet, stars: {} };
+}
+
+function writeSave(save) {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+  } catch (_) {}
+}
+
+export function startPookieRacing() {
+  if (URL_FLAGS.reel) document.body.classList.add('reel-mode');
+
+  const canvas = document.getElementById('game-canvas');
+  const uiRoot = document.getElementById('ui-root');
+
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    powerPreference: 'high-performance'
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.shadowMap.enabled = SWITCHES.shadows;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.94;
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(56, 16 / 9, 0.2, 220);
+
+  // Primary directional sun light (tightly fitted shadow frustum follows player!)
+  const sunLight = new THREE.DirectionalLight(0xfff1d6, 3.0);
+  sunLight.castShadow = SWITCHES.shadows;
+  const isMobile = /Mobi|Android|iPhone/i.test(navigator.userAgent);
+  const shadowSize = isMobile ? 1024 : 2048;
+  sunLight.shadow.mapSize.set(shadowSize, shadowSize);
+  sunLight.shadow.camera.near = 1;
+  sunLight.shadow.camera.far = 75;
+  sunLight.shadow.camera.left = -16;
+  sunLight.shadow.camera.right = 16;
+  sunLight.shadow.camera.top = 24;
+  sunLight.shadow.camera.bottom = -16;
+  sunLight.shadow.bias = -0.0005;
+  scene.add(sunLight);
+  scene.add(sunLight.target);
+
+  const hemiLight = new THREE.HemisphereLight(0xd8eeff, 0xd4a97d, 0.62);
+  scene.add(hemiLight);
+
+  const particles = new ParticlePool(scene, 1600);
+  const post = createPostPipeline(renderer, scene, camera);
+
+  // Persistent save state
+  const save = loadSave();
+
+  // Characters
+  const playerChar = createBaby({
+    name: 'Pookie',
+    onesieColor: 0xff6b52,
+    skinColor: 0xf8ccb0,
+    hairColor: 0x3b2314,
+    isPlayer: true
+  });
+  scene.add(playerChar.root);
+
+  const rivalChars = RIVALS.map((r) => {
+    const ch = createBaby({
+      name: r.name,
+      onesieColor: r.onesieColor,
+      skinColor: r.skinColor,
+      hairColor: r.hairColor,
+      isPlayer: false
+    });
+    scene.add(ch.root);
+    return { cfg: r, char: ch };
+  });
+
+  const beastChar = createCrumbleBeast();
+  scene.add(beastChar.root);
+
+  const motherChar = createMother();
+  scene.add(motherChar.root);
+
+  // Runtime state
+  let currentRoomId = URL_FLAGS.room;
+  let currentWorld = null;
+  let currentEnvMap = null;
+  let mode = 'menu'; // 'menu' | 'racing' | 'hug' | 'caught'
+  let raceTime = 0;
+  let animTime = 0;
+  let hudAccum = 0;
+  let camShake = 0;
+
+  // Player physics state
+  const player = {
+    lane: 1,
+    x: 0,
+    y: 0,
+    vy: 0,
+    z: 0,
+    tier: 0,
+    speed: TIERS[0].speed,
+    hasShield: false,
+    shieldTimer: 0,
+    slowTimer: 0,
+    boostTimer: 0,
+    turboTimer: 0,
+    turboReady: false,
+    crying: false,
+    missedGates: 0,
+    pacifierLeft: ECONOMY.pacifierTapsNeeded,
+    coinStreak: 0,
+    coinsEarned: 0
+  };
+
+  let beastZ = -14;
+  let rivals = [];
+  let finishPlace = 1;
+
+  function applyRoomEnvironment(room) {
+    scene.background = new THREE.Color(room.fogColor);
+    scene.fog = new THREE.FogExp2(room.fogColor, room.fogDensity);
+    sunLight.color.setHex(room.sunColor);
+    sunLight.intensity = room.sunIntensity;
+
+    if (currentEnvMap) currentEnvMap.dispose();
+    currentEnvMap = createRoomEnvMap(renderer, room);
+    scene.environment = SWITCHES.hdri ? currentEnvMap : null;
+  }
+
+  function loadRoom(roomId) {
+    currentRoomId = roomId;
+    const room = ROOMS[roomId];
+    if (currentWorld) currentWorld.dispose();
+    currentWorld = buildRoomWorld(scene, room, URL_FLAGS.seed);
+    applyRoomEnvironment(room);
+
+    motherChar.root.position.set(0, 0, currentWorld.finishZ + 6.0);
+    resetEntitiesToStart();
+  }
+
+  function resetEntitiesToStart() {
+    player.lane = 1;
+    player.x = LANE_X[1];
+    player.y = 0;
+    player.vy = 0;
+    player.z = 0;
+    player.tier = 0;
+    player.speed = TIERS[0].speed;
+    player.hasShield = false;
+    player.shieldTimer = 0;
+    player.slowTimer = 0;
+    player.boostTimer = 0;
+    player.turboTimer = 0;
+    player.turboReady = false;
+    player.crying = false;
+    player.missedGates = 0;
+    player.pacifierLeft = ECONOMY.pacifierTapsNeeded;
+    player.coinStreak = 0;
+    player.coinsEarned = 0;
+    playerChar.setTierVisual(0, false);
+    playerChar.root.position.set(player.x, 0, 0);
+
+    beastZ = -13.5;
+    beastChar.root.position.set(0, 0, beastZ);
+
+    const rng = createRng(URL_FLAGS.seed + currentRoomId * 31);
+    const startOffsets = [
+      { lane: 0, z: -1.6 },
+      { lane: 2, z: -1.2 },
+      { lane: 0, z: -3.2 },
+      { lane: 2, z: -2.8 }
+    ];
+    rivals = rivalChars.map((rc, i) => {
+      const st = startOffsets[i];
+      rc.char.setTierVisual(0, false);
+      rc.char.root.position.set(LANE_X[st.lane], 0, st.z);
+      return {
+        ...rc,
+        lane: st.lane,
+        x: LANE_X[st.lane],
+        z: st.z,
+        tier: 0,
+        speed: TIERS[0].speed,
+        slowTimer: 0,
+        decisionTimer: 0.4 + rng() * 0.8
+      };
+    });
+  }
+
+  const ui = createUI(uiRoot, {
+    onSelectRoom(roomId) {
+      loadRoom(roomId);
+    },
+    onStartRace(roomId) {
+      sound.unlock();
+      loadRoom(roomId);
+      mode = 'racing';
+      raceTime = 0;
+      ui.showRaceHUD(ROOMS[roomId]);
+      ui.showToast(`🏁 GO! Crawl & grab Power-Up Gates!`, 1700);
+    },
+    onReturnMenu() {
+      sound.stopCryLoop();
+      mode = 'menu';
+      loadRoom(currentRoomId);
+      ui.showMenu(save.wallet, save.stars, currentRoomId);
+    },
+    onToggleMute() {
+      sound.setMuted(!sound.muted);
+      return sound.muted;
+    },
+    onResize: handleResize,
+    onMoveLane(dir) {
+      if (mode !== 'racing' || player.crying) return;
+      const next = Math.max(0, Math.min(2, player.lane + dir));
+      if (next !== player.lane) {
+        player.lane = next;
+        sound.playLaneSwap();
+      }
+    },
+    onJump() {
+      if (mode !== 'racing' || player.crying) return;
+      if (player.y <= 0.02) {
+        player.vy = TIERS[player.tier].jumpVel;
+        sound.playJump();
+      }
+    },
+    onTurbo() {
+      if (mode !== 'racing' || player.crying) return;
+      if (player.tier === 5 && player.turboReady) {
+        player.turboReady = false;
+        player.turboTimer = 4.0;
+        sound.playTurbo();
+        ui.showToast('🚀 ROCKET TURBO BURST!', 1500);
+      }
+    },
+    onFeed(kind) {
+      if (mode !== 'racing' || !player.crying) return;
+      if (kind === 'milk') {
+        if (save.wallet < ECONOMY.warmMilkCost) return;
+        save.wallet -= ECONOMY.warmMilkCost;
+        writeSave(save);
+        recoverFromCry(Math.max(1, player.tier), 0, '🍼 Warm Milk! Back in the race!');
+      } else if (kind === 'biscuit') {
+        if (save.wallet < ECONOMY.goldenBiscuitCost) return;
+        save.wallet -= ECONOMY.goldenBiscuitCost;
+        writeSave(save);
+        recoverFromCry(Math.min(5, player.tier + 1), 2.5, '🍪 Golden Biscuit! +1 Tier + Shield!');
+      } else if (kind === 'pacifier') {
+        player.pacifierLeft -= 1;
+        sound.playPacifierPop(ECONOMY.pacifierTapsNeeded - player.pacifierLeft);
+        if (player.pacifierLeft <= 0) {
+          recoverFromCry(player.tier, 0, '👶 Pacifier worked! Keep crawling!');
+        } else {
+          ui.updateCryModal(true, save.wallet, player.pacifierLeft);
+        }
+      }
+    }
+  });
+
+  function recoverFromCry(newTier, shieldSec, msg) {
+    player.crying = false;
+    player.missedGates = 0;
+    player.pacifierLeft = ECONOMY.pacifierTapsNeeded;
+    player.tier = newTier;
+    if (shieldSec > 0) {
+      player.hasShield = true;
+      player.shieldTimer = shieldSec;
+    }
+    if (newTier === 5) player.turboReady = true;
+    playerChar.setTierVisual(player.tier, player.hasShield);
+    // Push Crumble Beast slightly back so recovery feels fair
+    beastZ = Math.min(beastZ, player.z - 8.5);
+    sound.playFeedHappy();
+    ui.updateCryModal(false, save.wallet, player.pacifierLeft);
+    ui.showToast(msg, 1600);
+    particles.burst(player.x, 1.0, player.z, [0xffca3a, 0x38d39f, 0x56b4ff], 22, 5.0);
+  }
+
+  function triggerCrying(reasonText = 'Missed rewards! Baby wants a snack!') {
+    if (player.crying || mode !== 'racing') return;
+    player.crying = true;
+    player.pacifierLeft = ECONOMY.pacifierTapsNeeded;
+    sound.startCryLoop();
+    ui.updateCryModal(true, save.wallet, player.pacifierLeft);
+    ui.showToast(`😭 ${reasonText}`, 1700);
+  }
+
+  // Sync realism switches live
+  onSwitchesChange(() => {
+    ui.syncSwitchesUI();
+    renderer.shadowMap.enabled = SWITCHES.shadows;
+    sunLight.castShadow = SWITCHES.shadows;
+    scene.environment = SWITCHES.hdri ? currentEnvMap : null;
+    playerChar.skinMat.emissiveIntensity = SWITCHES.sss ? 0.22 : 0.0;
+    rivalChars.forEach((rc) => {
+      rc.char.skinMat.emissiveIntensity = SWITCHES.sss ? 0.22 : 0.0;
+    });
+    if (currentWorld) currentWorld.syncSwitches();
+    post.syncSwitches();
+  });
+
+  // Keyboard controls + LEVEL 0..11 live hotkeys
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') ui.onMoveLane ? null : moveLane(-1);
+    else if (e.code === 'ArrowRight' || e.code === 'KeyD') moveLane(1);
+    else if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+      e.preventDefault();
+      jumpPlayer();
+    } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') {
+      turboPlayer();
+    } else if (e.key >= '0' && e.key <= '9') {
+      setLevel(parseInt(e.key, 10));
+    } else if (e.key === '-') {
+      setLevel(10);
+    } else if (e.key === '=' || e.key === '+') {
+      setLevel(11);
+    }
+  });
+
+  function moveLane(dir) {
+    if (mode !== 'racing' || player.crying) return;
+    const next = Math.max(0, Math.min(2, player.lane + dir));
+    if (next !== player.lane) {
+      player.lane = next;
+      sound.playLaneSwap();
+    }
+  }
+  function jumpPlayer() {
+    if (mode !== 'racing' || player.crying) return;
+    if (player.y <= 0.02) {
+      player.vy = TIERS[player.tier].jumpVel;
+      sound.playJump();
+    }
+  }
+  function turboPlayer() {
+    if (mode !== 'racing' || player.crying) return;
+    if (player.tier === 5 && player.turboReady) {
+      player.turboReady = false;
+      player.turboTimer = 4.0;
+      sound.playTurbo();
+      ui.showToast('🚀 ROCKET TURBO BURST!', 1500);
+    }
+  }
+
+  // Mobile Swipe Gestures on Canvas
+  let touchStartX = 0;
+  let touchStartY = 0;
+  canvas.addEventListener('touchstart', (e) => {
+    if (!e.touches.length) return;
+    touchStartX = e.touches[0].clientX;
+    touchStartY = e.touches[0].clientY;
+  }, { passive: true });
+
+  canvas.addEventListener('touchend', (e) => {
+    if (!e.changedTouches.length || mode !== 'racing') return;
+    const dx = e.changedTouches[0].clientX - touchStartX;
+    const dy = e.changedTouches[0].clientY - touchStartY;
+    if (Math.abs(dx) > 32 && Math.abs(dx) > Math.abs(dy)) {
+      moveLane(dx > 0 ? 1 : -1);
+    } else if (dy < -36 && Math.abs(dy) > Math.abs(dx)) {
+      jumpPlayer();
+    }
+  }, { passive: true });
+
+  function handleResize() {
+    const rect = document.getElementById('app').getBoundingClientRect();
+    const w = Math.max(320, Math.floor(rect.width));
+    const h = Math.max(240, Math.floor(rect.height));
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    post.resize(w, h);
+  }
+  window.addEventListener('resize', handleResize);
+
+  // ---------------- FIXED TIMESTEP SIMULATION (60 Hz) ----------------
+  function stepRace(dt) {
+    const room = ROOMS[currentRoomId];
+    const ent = currentWorld.entities;
+    raceTime += dt;
+
+    // Floor speeding up progressively from speedMin -> speedMax!
+    const progress = Math.max(0, Math.min(1, player.z / room.length));
+    const floorMult = room.speedMin + (room.speedMax - room.speedMin) * progress;
+
+    // Timers
+    if (player.slowTimer > 0) player.slowTimer -= dt;
+    if (player.boostTimer > 0) player.boostTimer -= dt;
+    if (player.turboTimer > 0) player.turboTimer -= dt;
+    if (player.shieldTimer > 0) {
+      player.shieldTimer -= dt;
+      if (player.shieldTimer <= 0 && player.tier !== 4) {
+        player.hasShield = false;
+        playerChar.setTierVisual(player.tier, false);
+      }
+    }
+
+    // Player movement
+    if (!player.crying) {
+      let targetSpeed = TIERS[player.tier].speed * floorMult;
+      if (player.slowTimer > 0) targetSpeed *= 0.52;
+      if (player.boostTimer > 0) targetSpeed *= 1.38;
+      if (player.turboTimer > 0) targetSpeed *= 1.48;
+
+      // Room signature zones
+      for (const zn of ent.zones) {
+        if (player.z >= zn.zStart && player.z <= zn.zEnd && Math.abs(player.x - zn.x) < 1.25) {
+          if (zn.effect === 'drag') targetSpeed *= 0.78;
+          else if (zn.effect === 'boost') targetSpeed *= 1.35;
+          else if (zn.effect === 'slip' && Math.random() < dt * 2.5) {
+            particles.spawn(player.x, 0.2, player.z, (Math.random() - 0.5) * 3, 2.2, -1, 0xffffff, 0.45, 0.8);
+          } else if (zn.effect === 'mist' && Math.random() < dt * 16) {
+            particles.spawn(player.x + (Math.random() - 0.5) * 2, 0.4, player.z + 1, 0, 2.8, 0, 0x93c5fd, 0.5, 0.7, 3);
+          }
+        }
+      }
+
+      player.speed += (targetSpeed - player.speed) * Math.min(1, dt * 6);
+      player.z += player.speed * dt;
+
+      // Smooth lane lerp
+      const targetX = LANE_X[player.lane];
+      player.x += (targetX - player.x) * Math.min(1, dt * 11);
+
+      // Jump gravity
+      if (player.y > 0 || player.vy > 0) {
+        player.vy -= 21 * dt;
+        player.y += player.vy * dt;
+        if (player.y <= 0) {
+          player.y = 0;
+          player.vy = 0;
+        }
+      }
+
+      // Rocket sparkle trail
+      if (player.tier === 5 && Math.random() < dt * (player.turboTimer > 0 ? 55 : 22)) {
+        particles.spawn(
+          player.x + (Math.random() - 0.5) * 0.45,
+          player.y + 0.35,
+          player.z - 1.1,
+          (Math.random() - 0.5) * 1.4,
+          0.6 + Math.random() * 1.1,
+          -3.5,
+          player.turboTimer > 0 ? 0xffd166 : 0xff7b00,
+          0.45,
+          player.turboTimer > 0 ? 1.25 : 0.85,
+          1.0
+        );
+      }
+    } else {
+      player.speed = 0;
+      if (Math.random() < dt * 14) {
+        particles.spawn(player.x + (Math.random() - 0.5) * 0.35, 1.0, player.z + 0.2, (Math.random() - 0.5) * 1.6, 1.4, 0.5, 0x7dd3fc, 0.55, 0.75, 8);
+      }
+    }
+
+    playerChar.root.position.set(player.x, player.y, player.z);
+    playerChar.root.rotation.z = (LANE_X[player.lane] - player.x) * -0.09;
+
+    // Collisions: Coins
+    for (const c of ent.coins) {
+      if (c.collected) continue;
+      c.mesh.rotation.y += dt * 3.2;
+      if (Math.abs(c.z - player.z) < 1.15 && Math.abs(c.x - player.x) < 1.15) {
+        c.collected = true;
+        c.mesh.visible = false;
+        player.coinStreak += 1;
+        let bonus = ECONOMY.coinValue;
+        if (player.coinStreak % ECONOMY.streakLength === 0) {
+          bonus += ECONOMY.streakBonus;
+          ui.showToast(`✨ 5-Coin Streak! +${bonus} 🪙`, 1100);
+        }
+        save.wallet += bonus;
+        player.coinsEarned += bonus;
+        writeSave(save);
+        sound.playCoin(player.coinStreak % 6);
+        particles.burst(c.x, 0.8, c.z, [0xffd166, 0xfff3b0, 0xffa800], 10, 3.6, 0.5, 0.85);
+      }
+    }
+
+    // Collisions: Power-Up Gates
+    for (const gt of ent.gates) {
+      if (gt.collected) continue;
+      if (Math.abs(gt.z - player.z) < 1.4 && Math.abs(gt.x - player.x) < 1.35) {
+        gt.collected = true;
+        gt.passed = true;
+        gt.mesh.visible = false;
+        player.missedGates = 0;
+        const nextTier = Math.min(5, Math.max(player.tier + 1, gt.tierTarget));
+        player.tier = nextTier;
+        player.hasShield = nextTier === 4 || player.shieldTimer > 0;
+        if (nextTier === 5) player.turboReady = true;
+        playerChar.setTierVisual(player.tier, player.hasShield);
+        sound.playPowerUp(player.tier);
+        ui.showToast(`${TIERS[player.tier].icon} UPGRADE: ${TIERS[player.tier].name}!`, 1500);
+        particles.burst(player.x, 1.1, player.z, [TIERS[player.tier].color, 0xffffff, 0xffca3a], 24, 5.5, 0.75, 1.1);
+      } else if (!gt.passed && player.z > gt.z + 2.2) {
+        gt.passed = true;
+        player.missedGates += 1;
+        if (player.missedGates >= 2 && !player.crying) {
+          triggerCrying('Missed 2 Power-Up Gates!');
+        } else {
+          ui.showToast('⚠️ Missed a Power-Up! Don\'t miss the next one!', 1200);
+        }
+      }
+    }
+
+    // Collisions: Toy Hurdles
+    for (const h of ent.hazards) {
+      if (h.moving) {
+        const sway = Math.sin(raceTime * 2.4 + h.phase) * 1.1;
+        h.mesh.position.x = h.x + sway;
+      }
+      if (h.hit) continue;
+      const hx = h.mesh.position.x;
+      if (Math.abs(h.z - player.z) < 1.05 && Math.abs(hx - player.x) < 1.0 && player.y < 0.72) {
+        h.hit = true;
+        h.mesh.visible = false;
+        if (player.hasShield) {
+          player.hasShield = false;
+          playerChar.setTierVisual(player.tier, false);
+          sound.playShieldBlock();
+          ui.showToast('🛡️ Bumper Shield absorbed the crash!', 1200);
+          particles.burst(player.x, 0.7, player.z, [0x38bdf8, 0xffffff], 16, 4.5);
+        } else {
+          player.slowTimer = 1.15;
+          player.coinStreak = 0;
+          camShake = 0.35;
+          sound.playBonk();
+          ui.showToast('💥 Toy Hurdle Bonk!', 950);
+          particles.burst(player.x, 0.6, player.z, [0xff595e, 0xffca3a, 0x1982c4], 16, 4.8);
+        }
+      }
+    }
+
+    // Collisions: Candy Distractions (pull & slow!)
+    for (const cd of ent.candies) {
+      if (cd.hit) continue;
+      cd.mesh.rotation.y += dt * 1.8;
+      // Mild candy magnetic pull when nearby (resisted at Tier 3+ Balance Bike)
+      const dz = cd.z - player.z;
+      if (dz > 0 && dz < 6.5 && player.tier < 3 && !player.crying) {
+        const dx = cd.x - player.x;
+        if (Math.abs(dx) < 2.2) {
+          player.x += Math.sign(dx) * dt * 0.9;
+        }
+      }
+      if (Math.abs(cd.z - player.z) < 1.05 && Math.abs(cd.x - player.x) < 1.05 && player.y < 0.85) {
+        cd.hit = true;
+        cd.mesh.visible = false;
+        player.slowTimer = 1.8;
+        player.coinStreak = 0;
+        sound.playCandySlow();
+        ui.showToast('🍭 Candy Distraction! Sticky slow-down!', 1200);
+        particles.burst(cd.x, 1.0, cd.z, [0xff4da6, 0x38e8b0, 0xffffff], 18, 4.2);
+      }
+    }
+
+    // Update 4 Rival AI Babies
+    for (const rv of rivals) {
+      rv.decisionTimer -= dt;
+      if (rv.decisionTimer <= 0) {
+        rv.decisionTimer = 0.7 + Math.random() * 1.1;
+        // Seek nearby gate or dodge hazard
+        const upcomingGate = ent.gates.find((g) => g.z > rv.z && g.z - rv.z < 24);
+        if (upcomingGate && Math.random() < rv.cfg.gateSeek) {
+          rv.lane = upcomingGate.lane;
+        } else {
+          rv.lane = Math.max(0, Math.min(2, rv.lane + Math.floor(Math.random() * 3) - 1));
+        }
+      }
+
+      // Auto-upgrade rival tiers along track progress
+      const rProg = Math.max(0, Math.min(1, rv.z / room.length));
+      const desiredTier = Math.min(5, Math.floor(rProg * 5.2 * rv.cfg.gateSeek));
+      if (desiredTier > rv.tier) {
+        rv.tier = desiredTier;
+        rv.char.setTierVisual(rv.tier, rv.tier === 4);
+      }
+
+      let rSpeed = TIERS[rv.tier].speed * floorMult * rv.cfg.baseSkill;
+      // Gentle rubber-banding for Zoya to keep final 100m thrilling!
+      if (rv.cfg.rubberBand) {
+        const gap = player.z - rv.z;
+        rSpeed *= Math.max(0.88, Math.min(1.16, 1 + gap * 0.008));
+      }
+      if (rv.slowTimer > 0) {
+        rv.slowTimer -= dt;
+        rSpeed *= 0.65;
+      }
+      rv.speed += (rSpeed - rv.speed) * Math.min(1, dt * 4);
+      rv.z += rv.speed * dt;
+      rv.x += (LANE_X[rv.lane] - rv.x) * Math.min(1, dt * 6);
+      rv.char.root.position.set(rv.x, 0, rv.z);
+    }
+
+    // Crumble Beast elastic chase AI!
+    const beastTargetSpeed = player.crying
+      ? Math.max(5.5, TIERS[player.tier].speed * 0.72)
+      : TIERS[Math.min(4, player.tier)].speed * floorMult * 0.94;
+    const distBehind = player.z - beastZ;
+    let bSpeed = beastTargetSpeed;
+    if (!player.crying && distBehind > 17) bSpeed *= 1.35; // Keep tension visible
+    if (!player.crying && distBehind < 6.5) bSpeed *= 0.82; // Let player escape if running well
+    beastZ += bSpeed * dt;
+    beastChar.root.position.set(
+      player.x * 0.55 + Math.sin(raceTime * 2.2) * 0.5,
+      0,
+      beastZ
+    );
+
+    // Flying cookie crumbs behind Crumble Beast
+    if (Math.random() < dt * 24) {
+      particles.spawn(
+        beastChar.root.position.x + (Math.random() - 0.5) * 2.0,
+        1.2 + Math.random() * 1.1,
+        beastZ + 0.5,
+        (Math.random() - 0.5) * 2.5,
+        1.5 + Math.random() * 1.8,
+        -1.5,
+        Math.random() > 0.35 ? 0xd49252 : 0x2a140a,
+        0.65,
+        1.1,
+        9.0
+      );
+    }
+
+    // Check if Crumble Beast caught player
+    if (player.z - beastZ < 2.2) {
+      mode = 'caught';
+      sound.stopCryLoop();
+      sound.playBeastRumble();
+      ui.showFinish({
+        place: 5,
+        timeSec: raceTime,
+        reward: player.coinsEarned,
+        stars: 0,
+        roomName: room.name,
+        caughtByBeast: true
+      });
+      return;
+    }
+
+    // Check Finish Line -> Slow-Motion Mother's Hug Finale!
+    if (player.z >= currentWorld.finishZ) {
+      mode = 'hug';
+      sound.playMothersHug();
+      const aheadCount = rivals.filter((r) => r.z > player.z).length;
+      finishPlace = aheadCount + 1;
+      const prize = ECONOMY.finishRewards[Math.min(finishPlace - 1, 4)];
+      const stars = finishPlace === 1 ? 3 : finishPlace === 2 ? 2 : 1;
+      save.wallet += prize;
+      save.stars[currentRoomId] = Math.max(save.stars[currentRoomId] || 0, stars);
+      writeSave(save);
+
+      // Position player right into Mother's warm hug on the sunlit rug!
+      player.x = 0;
+      player.y = 0;
+      player.z = currentWorld.finishZ + 5.1;
+      player.crying = false;
+      playerChar.setTierVisual(0, false);
+      playerChar.root.position.set(0, 0, player.z);
+
+      particles.burst(0, 1.8, currentWorld.finishZ + 5.5, [0xff758f, 0xffca3a, 0x38d39f, 0x56b4ff, 0xffffff], 70, 6.5, 1.9, 1.3, 4.5);
+
+      ui.showFinish({
+        place: finishPlace,
+        timeSec: raceTime,
+        reward: prize + player.coinsEarned,
+        stars,
+        roomName: room.name,
+        caughtByBeast: false
+      });
+      return;
+    }
+
+    // Compute live ranking
+    const place = 1 + rivals.filter((r) => r.z > player.z).length;
+    hudAccum += dt;
+    if (hudAccum >= 0.06) {
+      hudAccum = 0;
+      ui.updateHUD({
+        place,
+        tier: player.tier,
+        speed: player.speed,
+        wallet: save.wallet,
+        floorMult,
+        progress,
+        beastProgress: Math.max(0, beastZ / room.length),
+        distLeft: room.length - player.z,
+        beastClose: (player.z - beastZ) < 8.5,
+        turboReady: player.turboReady
+      });
+    }
+  }
+
+  // ---------------- MAIN RENDER LOOP ----------------
+  let lastNow = performance.now();
+  let accum = 0;
+  const FIXED_DT = 1 / 60;
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const rawDt = Math.min(0.1, (now - lastNow) / 1000);
+    lastNow = now;
+
+    const timeScale = mode === 'hug' ? 0.35 : 1.0;
+    const dt = rawDt * timeScale;
+    animTime += dt;
+
+    if (mode === 'racing') {
+      accum += rawDt;
+      while (accum >= FIXED_DT) {
+        stepRace(FIXED_DT);
+        accum -= FIXED_DT;
+        if (mode !== 'racing') break;
+      }
+    }
+
+    // Update character animations
+    playerChar.updateAnim(animTime, player.speed, player.tier, player.crying, mode === 'hug', player.turboTimer > 0);
+    for (const rv of rivals) {
+      rv.char.updateAnim(animTime, rv.speed, rv.tier, false, false, false);
+    }
+    beastChar.updateAnim(animTime);
+    motherChar.updateAnim(animTime, mode === 'hug');
+    particles.update(dt);
+
+    // Keep shadow frustum locked smoothly around player
+    const focusZ = mode === 'hug' ? currentWorld.finishZ + 5.5 : player.z;
+    sunLight.position.set(-14, 20, focusZ + 10);
+    sunLight.target.position.set(0, 0, focusZ + 6);
+
+    // Camera choreography
+    if (mode === 'menu') {
+      const orbitA = Math.sin(animTime * 0.35) * 0.45;
+      camera.position.set(Math.sin(orbitA) * 5.2, 2.35, 5.4);
+      camera.lookAt(0, 0.85, -1.2);
+      camera.fov += (50 - camera.fov) * 0.08;
+      camera.updateProjectionMatrix();
+    } else if (mode === 'hug') {
+      const a = 0.95 + Math.sin(animTime * 0.6) * 0.45;
+      const cz = currentWorld.finishZ + 5.5;
+      camera.position.set(Math.sin(a) * 4.4, 2.0, cz - Math.cos(a) * 4.0);
+      camera.lookAt(0, 1.05, cz);
+      // Continuous celebration sparkles
+      if (Math.random() < rawDt * 18) {
+        particles.spawn((Math.random() - 0.5) * 3.5, 2.8, cz + (Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 1.2, 0.5, (Math.random() - 0.5) * 1.2, [0xff758f, 0xffca3a, 0x38d39f][Math.floor(Math.random() * 3)], 1.4, 1.0, 2.5);
+      }
+    } else {
+      // Dynamic chase camera with speed FOV kick & subtle bonk shake
+      if (camShake > 0) camShake = Math.max(0, camShake - rawDt * 1.6);
+      const sx = (Math.random() - 0.5) * camShake;
+      const sy = (Math.random() - 0.5) * camShake;
+      if (player.crying) {
+        // Dramatic front-3/4 camera: shows crying baby's face + looming Crumble Beast right behind!
+        const targetCamX = player.x + 2.4 + sx;
+        const targetCamY = 2.05 + sy;
+        const targetCamZ = player.z + 4.4;
+        camera.position.x += (targetCamX - camera.position.x) * Math.min(1, rawDt * 7);
+        camera.position.y += (targetCamY - camera.position.y) * Math.min(1, rawDt * 7);
+        camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, rawDt * 7);
+        camera.lookAt(player.x * 0.6, 1.15, player.z - 2.2);
+      } else {
+        const targetCamX = player.x * 0.58 + sx;
+        const targetCamY = 3.45 + player.y * 0.35 + sy;
+        const targetCamZ = player.z - 6.4;
+        camera.position.x += (targetCamX - camera.position.x) * Math.min(1, rawDt * 8);
+        camera.position.y += (targetCamY - camera.position.y) * Math.min(1, rawDt * 8);
+        camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, rawDt * 10);
+        camera.lookAt(player.x * 0.35, 1.15 + player.y * 0.25, player.z + 7.5);
+      }
+
+      const targetFov = 55 + Math.max(0, (player.speed - 6) * 0.85) + (player.turboTimer > 0 ? 9 : 0);
+      camera.fov += (targetFov - camera.fov) * Math.min(1, rawDt * 5);
+      camera.updateProjectionMatrix();
+    }
+
+    const speedFactor = mode === 'racing'
+      ? Math.max(0, (player.speed - 9.5) / 14) + (player.turboTimer > 0 ? 0.55 : 0)
+      : 0;
+    const fps = post.render(rawDt, speedFactor);
+    if (Math.random() < 0.1) ui.updateFPS(fps);
+  }
+
+  // Expose deterministic test/inspection hook for Playwright verification & snaps
+  window.__POOKIE__ = {
+    getState: () => ({ mode, roomId: currentRoomId, tier: player.tier, z: player.z, beastZ, crying: player.crying, wallet: save.wallet, level: SWITCHES.LEVEL }),
+    setLevel,
+    loadRoom: (id) => { loadRoom(id); if (mode === 'menu') ui.showMenu(save.wallet, save.stars, id); },
+    startRace: (id = 0) => {
+      loadRoom(id);
+      mode = 'racing';
+      raceTime = 0;
+      ui.showRaceHUD(ROOMS[id]);
+    },
+    setTier: (t, turbo = false) => {
+      player.tier = Math.max(0, Math.min(5, t));
+      player.hasShield = player.tier === 4;
+      player.turboReady = player.tier === 5;
+      if (turbo && player.tier === 5) player.turboTimer = 4.0;
+      playerChar.setTierVisual(player.tier, player.hasShield);
+    },
+    jumpToZ: (z, beastOffset = 10) => {
+      player.z = z;
+      beastZ = z - beastOffset;
+      player.missedGates = 0;
+      if (currentWorld) {
+        for (const g of currentWorld.entities.gates) {
+          if (g.z < z + 2) g.passed = true;
+        }
+      }
+      playerChar.root.position.set(player.x, player.y, player.z);
+      beastChar.root.position.set(player.x * 0.4, 0, beastZ);
+    },
+    triggerCry: () => {
+      beastZ = player.z - 5.2;
+      beastChar.root.position.set(0.4, 0, beastZ);
+      triggerCrying('Missed rewards! Feed Pookie!');
+    },
+    triggerHug: () => {
+      player.z = currentWorld.finishZ + 0.5;
+      stepRace(0.016);
+    }
+  };
+
+  // Boot!
+  loadRoom(currentRoomId);
+  handleResize();
+  if (URL_FLAGS.autoStart) {
+    mode = 'racing';
+    ui.showRaceHUD(ROOMS[currentRoomId]);
+  } else {
+    ui.showMenu(save.wallet, save.stars, currentRoomId);
+  }
+  requestAnimationFrame(frame);
+}
