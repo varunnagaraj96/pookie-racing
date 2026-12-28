@@ -1,70 +1,54 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SWITCHES } from './switches.js';
 
-// Snow-Rally-inspired Final Post-Processing Shader:
-// - Dual-radius local crevice AO (tight + wide neighborhood occlusion)
-// - Volumetric window light scattering glow
-// - Velocity-scaled radial motion blur + dynamic anime/arcade speed lines at Turbo
-// - ACES/AgX Filmic tone mapping + Pixar warm-highlights/cool-shadows color grade + subtle film grain + vignette
-// - Gentle Depth-of-Field edge blur during Menu & Mother's Hug finale
-const FilmicPostShader = {
+const CinemaGradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uResolution: { value: new THREE.Vector2(1280, 720) },
-    uTime: { value: 0.0 },
-    uEnableAO: { value: 1.0 },
-    uEnableVolumetric: { value: 1.0 },
-    uEnableMotionBlur: { value: 1.0 },
-    uEnableFilmic: { value: 1.0 },
-    uSpeedFactor: { value: 0.0 },
-    uTurboFactor: { value: 0.0 },
-    uDofFactor: { value: 0.0 },
-    uSunScreenPos: { value: new THREE.Vector2(0.22, 0.78) }
+    uAOStrength: { value: 0.34 },
+    uMotionBlur: { value: 0.0 },
+    uTurbo: { value: 0.0 },
+    uDoF: { value: 0.0 },
+    uGradeOn: { value: 1.0 },
+    uTime: { value: 0.0 }
   },
-  vertexShader: `
+  vertexShader: /* glsl */ `
     varying vec2 vUv;
     void main() {
       vUv = uv;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }
   `,
-  fragmentShader: `
+  fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
     uniform vec2 uResolution;
+    uniform float uAOStrength;
+    uniform float uMotionBlur;
+    uniform float uTurbo;
+    uniform float uDoF;
+    uniform float uGradeOn;
     uniform float uTime;
-    uniform float uEnableAO;
-    uniform float uEnableVolumetric;
-    uniform float uEnableMotionBlur;
-    uniform float uEnableFilmic;
-    uniform float uSpeedFactor;
-    uniform float uTurboFactor;
-    uniform float uDofFactor;
-    uniform vec2 uSunScreenPos;
     varying vec2 vUv;
+
+    vec3 acesFilm(vec3 x) {
+      const float a = 2.51;
+      const float b = 0.03;
+      const float c = 2.43;
+      const float d = 0.59;
+      const float e = 0.14;
+      return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+    }
 
     float luma(vec3 c) {
       return dot(c, vec3(0.299, 0.587, 0.114));
     }
 
-    float hash12(vec2 p) {
-      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-      p3 += dot(p3, p3.yzx + 33.33);
-      return fract((p3.x + p3.y) * p3.z);
-    }
-
-    // Smooth AgX-like filmic curve preserving golden highlights without chalky clipping
-    vec3 filmicCurve(vec3 x) {
-      x = max(vec3(0.0), x);
-      float a = 2.51;
-      float b = 0.03;
-      float c = 2.43;
-      float d = 0.59;
-      float e = 0.14;
-      return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
     }
 
     void main() {
@@ -72,92 +56,89 @@ const FilmicPostShader = {
       vec2 texel = 1.0 / uResolution;
       vec3 col = texture2D(tDiffuse, uv).rgb;
 
-      // 1. Gentle Depth-of-Field edge bokeh blur on Menu & Mother's Hug finale
-      if (uEnableFilmic > 0.5 && uDofFactor > 0.01) {
-        float distCenter = length((uv - vec2(0.5, 0.52)) * vec2(1.0, 1.25));
-        float blurAmt = smoothstep(0.30, 0.78, distCenter) * uDofFactor * 3.2;
-        if (blurAmt > 0.1) {
-          vec3 bAcc = col;
-          bAcc += texture2D(tDiffuse, uv + vec2(blurAmt, 0.0) * texel).rgb;
-          bAcc += texture2D(tDiffuse, uv - vec2(blurAmt, 0.0) * texel).rgb;
-          bAcc += texture2D(tDiffuse, uv + vec2(0.0, blurAmt) * texel).rgb;
-          bAcc += texture2D(tDiffuse, uv - vec2(0.0, blurAmt) * texel).rgb;
-          bAcc += texture2D(tDiffuse, uv + vec2(blurAmt, blurAmt) * 0.7 * texel).rgb;
-          bAcc += texture2D(tDiffuse, uv - vec2(blurAmt, blurAmt) * 0.7 * texel).rgb;
-          col = bAcc / 7.0;
-        }
-      }
-
-      // 2. Velocity-scaled radial motion blur + dynamic speed lines at Rocket Turbo
-      if (uEnableMotionBlur > 0.5 && uSpeedFactor > 0.02) {
-        vec2 fromCenter = uv - vec2(0.5, 0.45);
-        vec2 dir = fromCenter * uSpeedFactor * 0.042;
+      // 1. Velocity-scaled radial motion blur
+      if (uMotionBlur > 0.004) {
+        vec2 dir = (uv - vec2(0.5, 0.45)) * uMotionBlur * 0.030;
         vec3 acc = col;
         float w = 1.0;
-        for (int i = 1; i <= 10; i++) {
-          float f = float(i) / 10.0;
-          float wt = 1.0 - f * 0.52;
-          acc += texture2D(tDiffuse, clamp(uv - dir * f, 0.002, 0.998)).rgb * wt;
+        for (int i = 1; i <= 8; i++) {
+          float fi = float(i) / 8.0;
+          float wt = 1.0 - fi * 0.55;
+          acc += texture2D(tDiffuse, clamp(uv - dir * fi, 0.002, 0.998)).rgb * wt;
           w += wt;
         }
         col = acc / w;
+      }
 
-        // Crisp radial speed lines around outer edges during Turbo!
-        if (uTurboFactor > 0.05) {
-          float angle = atan(fromCenter.y, fromCenter.x);
-          float r = length(fromCenter);
-          float streak = pow(max(0.0, sin(angle * 38.0 + uTime * 14.0) * sin(angle * 17.0 - uTime * 9.0)), 6.0);
-          float edgeMask = smoothstep(0.32, 0.72, r);
-          col += vec3(1.0, 0.94, 0.78) * streak * edgeMask * uTurboFactor * 0.55;
+      // 2. Soft cinematic Depth-of-Field edge blur on Menu & Mother's Hug
+      if (uDoF > 0.01) {
+        float dist = length((uv - vec2(0.5, 0.52)) * vec2(1.0, 1.2));
+        float blurAmt = smoothstep(0.32, 0.78, dist) * uDoF * 2.4;
+        if (blurAmt > 0.15) {
+          vec3 bAcc = col * 0.36;
+          bAcc += texture2D(tDiffuse, clamp(uv + vec2( blurAmt,  blurAmt) * texel, 0.002, 0.998)).rgb * 0.16;
+          bAcc += texture2D(tDiffuse, clamp(uv + vec2(-blurAmt,  blurAmt) * texel, 0.002, 0.998)).rgb * 0.16;
+          bAcc += texture2D(tDiffuse, clamp(uv + vec2( blurAmt, -blurAmt) * texel, 0.002, 0.998)).rgb * 0.16;
+          bAcc += texture2D(tDiffuse, clamp(uv + vec2(-blurAmt, -blurAmt) * texel, 0.002, 0.998)).rgb * 0.16;
+          col = bAcc;
         }
       }
 
-      // 3. Dual-radius local crevice AO (tight 2px + wide 6px neighborhood contrast)
-      if (uEnableAO > 0.5) {
+      // 3. Dual-radius screen-space AO (fine crease + broad contact darkening)
+      if (uAOStrength > 0.01) {
         float cL = luma(col);
-        float nearL = 0.25 * (
-          luma(texture2D(tDiffuse, uv + vec2(texel.x * 2.0, 0.0)).rgb) +
-          luma(texture2D(tDiffuse, uv - vec2(texel.x * 2.0, 0.0)).rgb) +
-          luma(texture2D(tDiffuse, uv + vec2(0.0, texel.y * 2.0)).rgb) +
-          luma(texture2D(tDiffuse, uv - vec2(0.0, texel.y * 2.0)).rgb)
-        );
-        float wideL = 0.25 * (
-          luma(texture2D(tDiffuse, uv + vec2(texel.x * 6.0, texel.y * 6.0)).rgb) +
-          luma(texture2D(tDiffuse, uv + vec2(-texel.x * 6.0, texel.y * 6.0)).rgb) +
-          luma(texture2D(tDiffuse, uv + vec2(texel.x * 6.0, -texel.y * 6.0)).rgb) +
-          luma(texture2D(tDiffuse, uv + vec2(-texel.x * 6.0, -texel.y * 6.0)).rgb)
-        );
-        float aoTight = clamp((nearL - cL) * 1.6, 0.0, 0.16);
-        float aoWide = clamp((wideL - cL) * 0.9, 0.0, 0.12);
-        col *= (1.0 - aoTight - aoWide);
+        float n1 = (
+          luma(texture2D(tDiffuse, uv + vec2( 2.2,  0.0) * texel).rgb) +
+          luma(texture2D(tDiffuse, uv + vec2(-2.2,  0.0) * texel).rgb) +
+          luma(texture2D(tDiffuse, uv + vec2( 0.0,  2.2) * texel).rgb) +
+          luma(texture2D(tDiffuse, uv + vec2( 0.0, -2.2) * texel).rgb)
+        ) * 0.25;
+        float n2 = (
+          luma(texture2D(tDiffuse, uv + vec2( 7.0,  5.0) * texel).rgb) +
+          luma(texture2D(tDiffuse, uv + vec2(-7.0,  5.0) * texel).rgb) +
+          luma(texture2D(tDiffuse, uv + vec2( 7.0, -5.0) * texel).rgb) +
+          luma(texture2D(tDiffuse, uv + vec2(-7.0, -5.0) * texel).rgb)
+        ) * 0.25;
+        float occ = clamp((n1 - cL) * 1.4 + (n2 - cL) * 0.75, 0.0, 0.48);
+        col *= (1.0 - occ * uAOStrength);
       }
 
-      // 4. Soft warm sunlit volumetric scatter bloom
-      if (uEnableVolumetric > 0.5) {
-        float dSun = distance(uv, uSunScreenPos);
-        float scatter = exp(-dSun * 3.0) * 0.085;
-        col += vec3(1.0, 0.92, 0.76) * scatter;
+      // 4. Turbo speed lines around screen edge
+      if (uTurbo > 0.02) {
+        vec2 p = uv - vec2(0.5, 0.48);
+        float rad = length(p);
+        float ang = atan(p.y, p.x);
+        float streak = sin(ang * 36.0 + uTime * 22.0) * 0.5 + 0.5;
+        streak = pow(streak, 6.0) * smoothstep(0.32, 0.68, rad) * uTurbo;
+        col += vec3(1.0, 0.88, 0.55) * streak * 0.26;
       }
 
-      // 5. Filmic Tone Mapping + Pixar Color Grade + Subtle Grain + Vignette
-      if (uEnableFilmic > 0.5) {
-        col = filmicCurve(col * 1.04);
-        // Subtle split-tone: rich cool shadows, warm sunlit highlights
-        float l = luma(col);
-        vec3 shadowTint = vec3(0.95, 0.97, 1.04);
-        vec3 hiTint = vec3(1.04, 1.00, 0.95);
-        col *= mix(shadowTint, hiTint, smoothstep(0.15, 0.85, l));
-        // Healthy Pixar saturation lift
-        col = mix(vec3(l), col, 1.14);
-        // Subtle vignette
-        float vig = 1.0 - dot((uv - 0.5) * 1.15, (uv - 0.5) * 1.15) * 0.28;
-        col *= clamp(vig, 0.70, 1.0);
-        // Fine photographic film grain
-        float grain = (hash12(uv * uResolution + fract(uTime * 37.0)) - 0.5) * 0.018;
-        col += grain;
+      // 5. Filmic ACES grade + Pixar warm-sunlight / cool-shadow split-tone
+      if (uGradeOn > 0.5) {
+        col = acesFilm(col * 1.04);
+
+        // Warm golden highlights & subtle cool shadow depth (rich contrast, no washout!)
+        float lum = luma(col);
+        vec3 warmHi = vec3(1.05, 1.01, 0.94);
+        vec3 coolSh = vec3(0.93, 0.96, 1.04);
+        col *= mix(coolSh, warmHi, smoothstep(0.15, 0.82, lum));
+
+        // Subtle S-curve contrast & natural saturation boost
+        col = clamp((col - 0.5) * 1.09 + 0.5, 0.0, 1.0);
+        float l2 = luma(col);
+        col = mix(vec3(l2), col, 1.12);
+
+        // Cinematic soft vignette
+        vec2 v = (uv - 0.5) * vec2(1.18, 1.05);
+        float vig = smoothstep(0.92, 0.24, dot(v, v));
+        col *= mix(0.76, 1.0, vig);
+
+        // Ultra-subtle film grain
+        float grain = (hash(uv * uResolution + fract(uTime) * 137.0) - 0.5) * 0.012;
+        col = clamp(col + grain, 0.0, 1.0);
       }
 
-      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+      gl_FragColor = vec4(col, 1.0);
     }
   `
 };
@@ -167,77 +148,60 @@ export function createPostPipeline(renderer, scene, camera) {
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
+  const size = new THREE.Vector2();
+  renderer.getSize(size);
+
   const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.34,  // strength
-    0.52,  // radius
-    1.04   // threshold — triggers cleanly on HDR emissive gates, coins, thrusters & windows
+    new THREE.Vector2(Math.max(1, size.x), Math.max(1, size.y)),
+    0.26,
+    0.45,
+    1.08
   );
   composer.addPass(bloomPass);
 
-  const compositePass = new ShaderPass(FilmicPostShader);
-  composer.addPass(compositePass);
+  const gradePass = new ShaderPass(CinemaGradeShader);
+  gradePass.uniforms.uResolution.value.set(Math.max(1, size.x), Math.max(1, size.y));
+  composer.addPass(gradePass);
 
-  let maxDpr = Math.min(window.devicePixelRatio || 1, 2.0);
-  let currentScale = maxDpr;
-  let fpsAvg = 60;
-  let adaptCooldown = 0;
-
-  function applyQualityScale() {
-    if (SWITCHES.quality === 'low') {
-      maxDpr = 1.0;
-    } else if (SWITCHES.quality === 'high') {
-      maxDpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    } else {
-      maxDpr = Math.min(window.devicePixelRatio || 1, 2.0);
-    }
-    currentScale = Math.min(currentScale, maxDpr);
-    renderer.setPixelRatio(currentScale);
-  }
+  let fpsSmooth = 60;
+  let currentScale = 1.0;
 
   function resize(w, h) {
-    applyQualityScale();
+    const dpr = Math.min(window.devicePixelRatio || 1, SWITCHES.quality === 'ultra' ? 1.5 : 1.0);
+    renderer.setPixelRatio(dpr * currentScale);
     renderer.setSize(w, h, false);
     composer.setSize(w, h);
-    bloomPass.resolution.set(w, h);
-    compositePass.uniforms.uResolution.value.set(w, h);
-  }
-
-  function syncSwitches() {
-    applyQualityScale();
-    bloomPass.enabled = SWITCHES.bloom && SWITCHES.quality !== 'low';
-    compositePass.uniforms.uEnableAO.value = SWITCHES.shadows ? 1.0 : 0.0;
-    compositePass.uniforms.uEnableVolumetric.value = SWITCHES.volumetric ? 1.0 : 0.0;
-    compositePass.uniforms.uEnableMotionBlur.value = SWITCHES.motionBlur ? 1.0 : 0.0;
-    compositePass.uniforms.uEnableFilmic.value = SWITCHES.filmic ? 1.0 : 0.0;
+    bloomPass.setSize(w, h);
+    gradePass.uniforms.uResolution.value.set(w * dpr * currentScale, h * dpr * currentScale);
   }
 
   function render(dt, { speedFactor = 0, turboFactor = 0, dofFactor = 0, time = 0 } = {}) {
-    if (dt > 0.001 && dt < 0.25) {
-      const instFps = 1 / dt;
-      fpsAvg = fpsAvg * 0.92 + instFps * 0.08;
-      adaptCooldown -= dt;
-      if (adaptCooldown <= 0) {
-        if (fpsAvg < 44 && currentScale > 0.8) {
-          currentScale = Math.max(0.75, currentScale - 0.15);
-          renderer.setPixelRatio(currentScale);
-          adaptCooldown = 2.0;
-        } else if (fpsAvg > 57 && currentScale < maxDpr) {
-          currentScale = Math.min(maxDpr, currentScale + 0.1);
-          renderer.setPixelRatio(currentScale);
-          adaptCooldown = 3.0;
-        }
-      }
+    if (dt > 0.001) {
+      const inst = Math.min(120, 1 / dt);
+      fpsSmooth = fpsSmooth * 0.92 + inst * 0.08;
     }
 
-    compositePass.uniforms.uTime.value = time;
-    compositePass.uniforms.uSpeedFactor.value = Math.max(0, Math.min(1, speedFactor));
-    compositePass.uniforms.uTurboFactor.value = Math.max(0, Math.min(1, turboFactor));
-    compositePass.uniforms.uDofFactor.value = Math.max(0, Math.min(1, dofFactor));
-    syncSwitches();
-    composer.render();
-    return Math.round(fpsAvg);
+    bloomPass.enabled = Boolean(SWITCHES.bloom);
+    bloomPass.strength = SWITCHES.bloom ? 0.26 : 0;
+
+    gradePass.uniforms.uAOStrength.value = SWITCHES.ao ? 0.34 : 0.0;
+    gradePass.uniforms.uMotionBlur.value = SWITCHES.motionBlur ? Math.min(1.0, speedFactor) : 0.0;
+    gradePass.uniforms.uTurbo.value = SWITCHES.motionBlur ? turboFactor : 0.0;
+    gradePass.uniforms.uDoF.value = SWITCHES.grade ? dofFactor : 0.0;
+    gradePass.uniforms.uGradeOn.value = SWITCHES.grade ? 1.0 : 0.0;
+    gradePass.uniforms.uTime.value = time;
+
+    renderer.toneMapping = SWITCHES.grade ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    renderer.toneMappingExposure = SWITCHES.grade ? 0.96 : 1.0;
+
+    if (SWITCHES.bloom || SWITCHES.ao || SWITCHES.motionBlur || SWITCHES.grade) {
+      composer.render();
+    } else {
+      renderer.render(scene, camera);
+    }
+
+    return Math.round(fpsSmooth);
   }
 
-  return { composer, resize, render, syncSwitches };
+  return { composer, bloomPass, gradePass, resize, render, getFPS: () => Math.round(fpsSmooth) };
 }

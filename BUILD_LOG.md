@@ -198,3 +198,38 @@ All textures (1K Diffuse + NormalGL + ARM [AO/Roughness/Metalness]) and 1K HDRIs
 
 ### Ready-to-Paste Claude Code Prompt (v2 Overhaul)
 > Upgrade Pookie Racing to a 9/10 hyperrealistic Three.js showcase using real CC0 1K Poly Haven PBR textures (`plank_flooring_04`, `interior_tiles`, `terrazzo_tiles`, `beige_wall_001`, `concrete_pavers_02`, `grass_ground`, `curly_teddy_natural`) and HDRIs (`cayley_interior`, `citrus_orchard_puresky`) loaded via `RGBELoader` + `PMREMGenerator`. Implement all 10 realism words behind `LEVEL 0–10` plus a Low/High/Ultra quality toggle: hard-surface `RoundedBoxGeometry` furniture & vehicles, real PBR materials, GPU `InstancedMesh` clutter, Three.js `Sky`, `VSMShadowMap` + grounded contact shadows + dual-radius AO, planar `Reflector` on Kitchen & Toy Store, feathered volumetric god-ray beams + dust motes, `UnrealBloomPass`, velocity motion blur + turbo speed lines, and filmic ACES color grade with subtle grain & menu/finale DoF. Sculpt Pixar-style babies with fingers, booties, eyebrows, dual-catchlight eyes, and squash-and-stretch animation, plus a 3-shell fuzzy Crumble Beast.
+
+
+---
+
+## 8. v3 Giant Baby's-Eye World, Real 3D Models & Rigged Mother Overhaul
+
+After reviewing v2 honestly at ~5/10 (corridor feel, flat lighting, box/blob toys & coins, halo on baby, cone-and-sphere Mother, `0.0s` finish time & HUD leak on Mother's Hug), we rebuilt v3 across 3 visual verification passes:
+
+### Real 3D Models & Additional PBR Textures Added (`public/assets/models/`, `src/models.js`)
+- **Poly Haven 1K glTF Models (CC0 1.0 Universal / Public Domain):**
+  - `WoodenTable_01`, `WoodenChair_01`, `Sofa_01`, `Rockingchair_01`, `Shelf_01`, `potted_plant_01`, `carved_wooden_elephant`, `food_apple_01`, `WetFloorSign_01`, `garden_gnome`, `book_encyclopedia_set_01`, `hanging_picture_frame_01`
+- **Poly Haven 1K PBR Textures (CC0 1.0):**
+  - `floral_jacquard` normalMap combined with `beige_wall_001` diffuse for sunlit embossed damask wallpaper
+  - `fabric_pattern_07` (`rug_diff/nor/arm.jpg`) for thick woven area rugs & the Mother's Hug sanctuary rug
+- **Khronos `glTF-Sample-Assets`:**
+  - `ToyCar.glb` (**CC0 1.0 Universal**, Guido Odendahl & Eric Chadwick) — stripped the display velvet `Fabric` pedestal mesh at load time; used for Tier 4 Pedal Toy Car and Grand Toy Store display podiums
+  - `Duck.glb` (**SCEA Shared Source License v1.0**, Sony) — classic yellow rubber ducky hurdles & nursery props
+- **Three.js Official Examples / Mixamo:**
+  - `Michelle.glb` (Three.js MIT examples / Mixamo rigged female humanoid) — cloned via `SkeletonUtils.clone`, initialized from her `TPose` clip, and procedurally posed on her 65-bone skeleton into a warm leaning welcome and two-arm embrace for Mother!
+
+### Key v3 Visual & Gameplay Upgrades
+1. **Giant Baby's-Eye Scale & Asymmetric Architecture:** Widened rooms (`WALL_X = 11.4`, `CEIL_H = 12.2`), lowered the chase camera (`y = 1.68, z = -4.35`, looking slightly upward), added real architectural doorway archways every 78 m, placed giant photo-scanned furniture asymmetrically (overhanging `WoodenTable_01`, towering `Sofa_01` cliffs, `Rockingchair_01`, `Shelf_01`, `potted_plant_01`, framed wall art), and added woven area rugs as terrain.
+2. **Calibrated Sunlit Lighting & Volumetric God-Rays:** Removed duplicate lights that caused flat overexposure, calibrated ACES Filmic exposure (`0.96`) + warm/cool Pixar split-tone + dual-radius screen-space AO, and added custom GLSL feathered diagonal volumetric sun shafts streaming from mullioned curtained windows + floating golden dust motes.
+3. **Hard-Surface Toys & Embossed Metallic Coins:** Replaced plain blocks/blobs with engraved wooden alphabet block pyramids (512px procedural albedo + bump), rainbow stacking rings, real `Duck.glb`, `carved_wooden_elephant`, `food_apple_01`, `WetFloorSign_01`, and embossed 3D metallic gold star-disc coins.
+4. **Sculpted Pixar Babies & Real Rigged Mother:** Removed the odd gold halo ring on the baby and yellow torus behind Mother. Rebuilt the baby's silhouette from behind with multi-curl hair volume, sculpted ears, neck, embroidered star back-patch on the romper, puffy diaper with waistband & tabs, 2-segment articulated limbs, toddler sneakers with soles, and a true 4-limbed diagonal crawl cycle. Replaced the cone-and-sphere Mother with rigged `Michelle.glb`.
+5. **Bugs Fixed Across Passes 1–3:**
+   - Fixed `entities.hurdles` vs `entities.hazards` mismatch and `SWITCHES.volumetric` sync.
+   - Fixed `Time 0.0s` on `triggerHug()` and hid `#race-hud` cleanly on `showFinish()` so speed/distance never appear during Mother's Hug.
+   - Added a dedicated `PlaneGeometry(0.18, 0.065)` fluttering paper-strip confetti `InstancedMesh` in `src/particles.js`.
+   - Fixed `Michelle.glb` bone-pose explosion by initializing from `TPose` and applying gentle delta rotations around rest pose.
+   - Stripped the velvet `Fabric` pedestal mesh from `ToyCar.glb` and aligned its forward axis (`rotation.y = 0`).
+   - Replaced dark navy `floral_jacquard` diffuse with warm sunlit plaster + embossed damask normalMap, brightened Grand Toy Store reflective terrazzo floor, and added mullions/curtains + cozy flanking props to the Mother's Hug sanctuary window.
+
+### Ready-to-Paste Claude Code Prompt (v3 Overhaul)
+> Upgrade Pookie Racing to a Toy Story / Micro Machines baby's-eye world by adding `src/models.js` (`GLTFLoader` + `SkeletonUtils`) to load 12 Poly Haven CC0 1K glTF models (giant `WoodenTable_01`, `WoodenChair_01`, `Sofa_01`, `Rockingchair_01`, `Shelf_01`, `potted_plant_01`, `carved_wooden_elephant`, `food_apple_01`, `WetFloorSign_01`, `garden_gnome`, `book_encyclopedia_set_01`, `hanging_picture_frame_01`), Khronos `ToyCar.glb` (strip `Fabric` pedestal) & `Duck.glb`, and Three.js `Michelle.glb` as a real rigged humanoid Mother posed from her `TPose` skeleton. Widen rooms with architectural doorway archways, embossed damask wallpaper, wainscoting, woven rugs, feathered GLSL volumetric sun shafts, engraved wooden alphabet blocks, rainbow stacking rings, embossed metallic gold disc coins, and fluttering paper-strip confetti. Remove the baby/mother halo rings, sculpt a readable back-view baby with multi-curl hair, ears, star romper patch, and 2-segment diagonal crawl limbs, hide the race HUD during Mother's Hug, and fix the `0.0s` finish timer.

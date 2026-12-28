@@ -285,6 +285,7 @@ export function createUI(rootEl, callbacks) {
   }
 
   function showFinish({ place, timeSec, reward, stars, roomName, caughtByBeast }) {
+    el('race-hud').classList.add('hidden');
     el('cry-modal').classList.remove('show');
     el('beast-warning').classList.remove('show');
     el('toast-banner').classList.remove('show');

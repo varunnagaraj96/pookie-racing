@@ -1,883 +1,916 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { getPolyHavenPBR, getContactShadowTexture, getFurShellAlpha } from './textures.js';
-import { SWITCHES } from './switches.js';
-
-const geoHiSphere = new THREE.SphereGeometry(1, 32, 24);
-const geoMedSphere = new THREE.SphereGeometry(1, 20, 16);
-const geoCapsule = new THREE.CapsuleGeometry(0.5, 1.0, 12, 18);
-const geoCyl = new THREE.CylinderGeometry(1, 1, 1, 24);
-const geoTorus = new THREE.TorusGeometry(1, 0.24, 14, 28);
-const geoCone = new THREE.ConeGeometry(1, 1, 20);
-const geoRBox = new RoundedBoxGeometry(1, 1, 1, 4, 0.14);
-const geoContact = new THREE.PlaneGeometry(1, 1);
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { getPlushSet, makeFurShellAlpha, makeContactShadowTexture } from './textures.js';
+import { cloneModelScaled, cloneSkinnedModel, loadModel } from './models.js';
 
 function makeSkinMat(colorHex) {
-  const mat = new THREE.MeshPhysicalMaterial({
+  return new THREE.MeshPhysicalMaterial({
     color: colorHex,
-    roughness: 0.36,
+    roughness: 0.44,
     metalness: 0.0,
-    sheen: 0.75,
-    sheenRoughness: 0.55,
-    sheenColor: new THREE.Color(0xffbfa8),
-    clearcoat: 0.12,
-    clearcoatRoughness: 0.45,
-    transmission: 0.04,
-    thickness: 0.4
+    sheen: 0.38,
+    sheenRoughness: 0.62,
+    sheenColor: new THREE.Color(0xffdfd0),
+    clearcoat: 0.06,
+    clearcoatRoughness: 0.72
   });
-  mat.userData.isSkin = true;
-  mat.emissive = new THREE.Color(0x4a180d);
-  mat.emissiveIntensity = SWITCHES.pbr ? 0.18 : 0.0;
-  return mat;
 }
 
 function makeContactShadow(radius = 1.2) {
+  const geo = new THREE.PlaneGeometry(radius * 2, radius * 2);
+  geo.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({
-    map: getContactShadowTexture(),
+    map: makeContactShadowTexture(),
     transparent: true,
     depthWrite: false,
-    opacity: 0.82
+    opacity: 0.76
   });
-  const m = new THREE.Mesh(geoContact, mat);
-  m.rotation.x = -Math.PI * 0.5;
-  m.scale.set(radius * 2, radius * 2, 1);
-  m.position.y = 0.018;
+  const m = new THREE.Mesh(geo, mat);
+  m.position.y = 0.02;
   return m;
 }
 
+/**
+ * Creates an expressive, Pixar-proportioned sculpted baby with:
+ * - Readable silhouette from BEHIND: sculpted hair curls, ears, neck, romper with star patch,
+ *   puffy cloth diaper with gathered leg cuffs, 2-segment articulated arms & legs, and toddler sneakers!
+ * - Zero weird gold halo ring!
+ * - Real CC0 ToyCar.glb for Tier 4 Pedal Toy Car + high-detail Rocket Stroller for Tier 5.
+ */
 export function createBaby({
   name = 'Pookie',
-  onesieColor = 0xff6b52,
-  skinColor = 0xf9cfb4,
-  hairColor = 0x3b2314,
+  skinColor = 0xfad2b4,
+  onesieColor = 0xff708d,
+  hairColor = 0x3b2214,
+  eyeColor = 0x2b6cb0,
   isPlayer = false
 } = {}) {
   const root = new THREE.Group();
-  root.userData.name = name;
+  root.name = `baby_${name}`;
 
-  const plushPBR = getPolyHavenPBR('plush', 2, 2);
-  const skinMat = makeSkinMat(skinColor);
-  const onesieMat = new THREE.MeshPhysicalMaterial({
-    color: onesieColor,
-    normalMap: plushPBR.normalMap,
-    normalScale: new THREE.Vector2(0.35, 0.35),
-    roughness: 0.78,
-    sheen: 0.85,
-    sheenRoughness: 0.65,
-    sheenColor: new THREE.Color(0xffffff)
-  });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0xfff8ef, roughness: 0.65 });
-  const diaperMat = new THREE.MeshPhysicalMaterial({
-    color: 0xfdfbf7,
-    normalMap: plushPBR.normalMap,
-    normalScale: new THREE.Vector2(0.45, 0.45),
-    roughness: 0.85,
-    sheen: 0.6
-  });
-  const cheekMat = new THREE.MeshPhysicalMaterial({
-    color: 0xff7b8e,
-    roughness: 0.42,
-    sheen: 0.5,
-    emissive: 0xff4d6d,
-    emissiveIntensity: 0.10
-  });
-  const hairMat = new THREE.MeshPhysicalMaterial({
-    color: hairColor,
-    roughness: 0.42,
-    sheen: 0.6,
-    sheenColor: new THREE.Color(0x9a6d52)
-  });
-  const scleraMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.06, clearcoat: 1.0 });
-  const irisMat = new THREE.MeshPhysicalMaterial({
-    color: isPlayer ? 0x2563eb : 0x5c341d,
-    roughness: 0.05,
-    clearcoat: 1.0
-  });
-  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0a0a0c });
-  const lipMat = new THREE.MeshStandardMaterial({ color: 0xc94256, roughness: 0.35 });
-  const tongueMat = new THREE.MeshStandardMaterial({ color: 0xff7b93, roughness: 0.3 });
-
-  const contactShadow = makeContactShadow(0.85);
+  const contactShadow = makeContactShadow(0.95);
   root.add(contactShadow);
 
-  const squashRig = new THREE.Group();
-  root.add(squashRig);
+  const skinMat = makeSkinMat(skinColor);
+  const plushSet = getPlushSet(2, 2);
 
-  const bodyRig = new THREE.Group();
-  squashRig.add(bodyRig);
-
-  const torso = new THREE.Mesh(geoHiSphere, onesieMat);
-  torso.scale.set(0.34, 0.38, 0.30);
-  torso.position.set(0, 0.56, 0);
-  torso.castShadow = true;
-  torso.receiveShadow = true;
-  bodyRig.add(torso);
-
-  const collar = new THREE.Mesh(geoTorus, trimMat);
-  collar.rotation.x = Math.PI * 0.5;
-  collar.scale.set(0.20, 0.20, 0.16);
-  collar.position.set(0, 0.84, 0.03);
-  bodyRig.add(collar);
-
-  const diaper = new THREE.Mesh(geoHiSphere, diaperMat);
-  diaper.scale.set(0.33, 0.24, 0.30);
-  diaper.position.set(0, 0.35, -0.02);
-  diaper.castShadow = true;
-  bodyRig.add(diaper);
-
-  for (const s of [-1, 1]) {
-    const tab = new THREE.Mesh(geoRBox, new THREE.MeshStandardMaterial({ color: 0x7dd3fc, roughness: 0.5 }));
-    tab.scale.set(0.06, 0.09, 0.12);
-    tab.position.set(s * 0.31, 0.40, 0.02);
-    bodyRig.add(tab);
-  }
-
-  // PIXAR-SCULPTED HEAD
-  const head = new THREE.Group();
-  head.position.set(0, 1.06, 0.05);
-  bodyRig.add(head);
-
-  const cranium = new THREE.Mesh(geoHiSphere, skinMat);
-  cranium.scale.set(0.37, 0.35, 0.35);
-  cranium.castShadow = true;
-  cranium.receiveShadow = true;
-  head.add(cranium);
-
-  const lowerFace = new THREE.Mesh(geoHiSphere, skinMat);
-  lowerFace.scale.set(0.35, 0.22, 0.31);
-  lowerFace.position.set(0, -0.10, 0.05);
-  head.add(lowerFace);
-
-  for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(geoMedSphere, skinMat);
-    ear.scale.set(0.085, 0.095, 0.06);
-    ear.position.set(s * 0.36, -0.02, -0.01);
-    head.add(ear);
-  }
-
-  for (const s of [-1, 1]) {
-    const cheek = new THREE.Mesh(geoMedSphere, cheekMat);
-    cheek.scale.set(0.115, 0.085, 0.075);
-    cheek.position.set(s * 0.21, -0.09, 0.275);
-    head.add(cheek);
-  }
-
-  const nose = new THREE.Mesh(geoMedSphere, skinMat);
-  nose.scale.set(0.055, 0.044, 0.055);
-  nose.position.set(0, -0.02, 0.355);
-  head.add(nose);
-
-  const eyes = [];
-  const brows = [];
-  for (const s of [-1, 1]) {
-    const eyeGrp = new THREE.Group();
-    eyeGrp.position.set(s * 0.145, 0.05, 0.29);
-
-    const sclera = new THREE.Mesh(geoMedSphere, scleraMat);
-    sclera.scale.set(0.095, 0.105, 0.065);
-    eyeGrp.add(sclera);
-
-    const iris = new THREE.Mesh(geoMedSphere, irisMat);
-    iris.scale.set(0.066, 0.072, 0.042);
-    iris.position.set(0, 0, 0.042);
-    eyeGrp.add(iris);
-
-    const pupil = new THREE.Mesh(geoMedSphere, pupilMat);
-    pupil.scale.set(0.038, 0.042, 0.032);
-    pupil.position.set(0, 0, 0.068);
-    eyeGrp.add(pupil);
-
-    const glint1 = new THREE.Mesh(geoMedSphere, scleraMat);
-    glint1.scale.set(0.022, 0.022, 0.015);
-    glint1.position.set(0.022, 0.028, 0.090);
-    eyeGrp.add(glint1);
-
-    const glint2 = new THREE.Mesh(geoMedSphere, scleraMat);
-    glint2.scale.set(0.011, 0.011, 0.01);
-    glint2.position.set(-0.020, -0.022, 0.088);
-    eyeGrp.add(glint2);
-
-    head.add(eyeGrp);
-    eyes.push(eyeGrp);
-
-    const brow = new THREE.Mesh(geoCapsule, hairMat);
-    brow.rotation.z = Math.PI * 0.5 + s * -0.15;
-    brow.scale.set(0.024, 0.075, 0.024);
-    brow.position.set(s * 0.145, 0.185, 0.30);
-    head.add(brow);
-    brows.push(brow);
-  }
-
-  const mouthGrp = new THREE.Group();
-  mouthGrp.position.set(0, -0.145, 0.315);
-  const mouth = new THREE.Mesh(geoMedSphere, lipMat);
-  mouth.scale.set(0.09, 0.045, 0.04);
-  mouthGrp.add(mouth);
-  const tongue = new THREE.Mesh(geoMedSphere, tongueMat);
-  tongue.scale.set(0.055, 0.025, 0.03);
-  tongue.position.set(0, -0.02, 0.02);
-  mouthGrp.add(tongue);
-  head.add(mouthGrp);
-
-  const curlOffsets = [
-    [0, 0.36, 0.06, 0.125],
-    [0.09, 0.33, 0.08, 0.095],
-    [-0.08, 0.33, 0.04, 0.09],
-    [0.02, 0.31, -0.08, 0.11]
-  ];
-  curlOffsets.forEach(([x, y, z, r]) => {
-    const c = new THREE.Mesh(geoMedSphere, hairMat);
-    c.scale.set(r, r * 1.15, r);
-    c.position.set(x, y, z);
-    c.castShadow = true;
-    head.add(c);
+  const onesieMat = new THREE.MeshPhysicalMaterial({
+    color: onesieColor,
+    normalMap: plushSet.normalMap,
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    roughness: 0.78,
+    sheen: 0.65,
+    sheenRoughness: 0.52,
+    sheenColor: new THREE.Color(onesieColor).lerp(new THREE.Color(0xffffff), 0.45)
   });
 
-  if (isPlayer) {
-    const band = new THREE.Mesh(geoTorus, new THREE.MeshPhysicalMaterial({
-      color: 0xffca3a,
-      emissive: 0xff9f1c,
-      emissiveIntensity: 0.45,
-      roughness: 0.2,
-      metalness: 0.65,
-      clearcoat: 1.0
-    }));
-    band.rotation.x = Math.PI * 0.5;
-    band.scale.set(0.35, 0.35, 0.18);
-    band.position.set(0, 0.25, 0);
-    head.add(band);
+  const diaperMat = new THREE.MeshPhysicalMaterial({
+    color: 0xfbf9f5,
+    normalMap: plushSet.normalMap,
+    normalScale: new THREE.Vector2(0.28, 0.28),
+    roughness: 0.85,
+    sheen: 0.45,
+    sheenRoughness: 0.7
+  });
+
+  const hairMat = new THREE.MeshPhysicalMaterial({
+    color: hairColor,
+    roughness: 0.52,
+    sheen: 0.5,
+    sheenColor: new THREE.Color(hairColor).lerp(new THREE.Color(0xffe0c0), 0.3)
+  });
+
+  const sneakerMat = new THREE.MeshPhysicalMaterial({
+    color: onesieColor,
+    roughness: 0.45,
+    clearcoat: 0.15
+  });
+  const soleMat = new THREE.MeshStandardMaterial({ color: 0xfafafa, roughness: 0.6 });
+
+  const bodyRig = new THREE.Group();
+  root.add(bodyRig);
+
+  // ---- TORSO & PUFFY DIAPER ----
+  const torsoGroup = new THREE.Group();
+  torsoGroup.position.y = 0.54;
+  bodyRig.add(torsoGroup);
+
+  // Tapered chubby romper torso
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.20, 14, 24), onesieMat);
+  torso.scale.set(1.06, 1.0, 0.96);
+  torso.castShadow = true;
+  torso.receiveShadow = true;
+  torsoGroup.add(torso);
+
+  // Peter-Pan cream collar around neck
+  const collarMat = new THREE.MeshStandardMaterial({ color: 0xfff8ee, roughness: 0.68 });
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.042, 10, 22), collarMat);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.y = 0.20;
+  torsoGroup.add(collar);
+
+  // Cute embroidered star patch on the BACK of the romper (super readable from chase camera!)
+  const patchMat = new THREE.MeshStandardMaterial({ color: 0xffe082, roughness: 0.55 });
+  const backPatch = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.10, 0.03, 5), patchMat);
+  backPatch.rotation.x = Math.PI / 2;
+  backPatch.position.set(0, 0.04, -0.255);
+  torsoGroup.add(backPatch);
+
+  // Sculpted puffy cloth diaper (rounded seat + gathered leg cuffs + side tabs)
+  const diaper = new THREE.Mesh(new THREE.SphereGeometry(0.295, 22, 16), diaperMat);
+  diaper.position.set(0, -0.17, -0.02);
+  diaper.scale.set(1.08, 0.80, 1.04);
+  diaper.castShadow = true;
+  torsoGroup.add(diaper);
+
+  const waistband = new THREE.Mesh(new THREE.TorusGeometry(0.265, 0.032, 8, 22), diaperMat);
+  waistband.rotation.x = Math.PI / 2;
+  waistband.position.set(0, -0.04, -0.01);
+  torsoGroup.add(waistband);
+
+  const tabMat = new THREE.MeshStandardMaterial({ color: 0x89cff0, roughness: 0.6 });
+  for (const s of [-1, 1]) {
+    const tab = new THREE.Mesh(new RoundedBoxGeometry(0.06, 0.05, 0.09, 2, 0.012), tabMat);
+    tab.position.set(s * 0.285, -0.09, 0.03);
+    torsoGroup.add(tab);
   }
 
+  // ---- SCULPTED HEAD (adorable from both behind & front!) ----
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.45, 0.04);
+  torsoGroup.add(headGroup);
+
+  // Chubby neck
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.12, 14), skinMat);
+  neck.position.set(0, -0.16, -0.01);
+  headGroup.add(neck);
+
+  // Cranium + fuller lower toddler cheeks
+  const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.305, 28, 22), skinMat);
+  cranium.scale.set(1.04, 0.98, 1.02);
+  cranium.castShadow = true;
+  headGroup.add(cranium);
+
+  for (const s of [-1, 1]) {
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.145, 16, 12), skinMat);
+    cheek.position.set(s * 0.175, -0.075, 0.175);
+    cheek.scale.set(1.12, 0.86, 0.92);
+    headGroup.add(cheek);
+
+    // Sculpted toddler ears with inner recess (very readable from behind!)
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.078, 14, 12), skinMat);
+    ear.position.set(s * 0.305, -0.01, -0.01);
+    ear.scale.set(0.58, 1.06, 0.88);
+    ear.castShadow = true;
+    headGroup.add(ear);
+  }
+
+  // Rich sculpted multi-curl hair cap covering the back & crown (no bald plastic sphere!)
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.315, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    hairMat
+  );
+  hairCap.rotation.x = -0.32;
+  hairCap.position.set(0, 0.02, -0.03);
+  hairCap.castShadow = true;
+  headGroup.add(hairCap);
+
+  // Overlapping soft hair locks & curls along crown and nape of neck
+  const curlSpecs = [
+    [0, 0.30, 0.06, 0.105, 1.0, 1.25, 0.9],
+    [-0.12, 0.27, -0.04, 0.095, 1.0, 0.95, 1.0],
+    [0.12, 0.27, -0.04, 0.095, 1.0, 0.95, 1.0],
+    [0, 0.22, -0.18, 0.11, 1.2, 0.95, 0.95],
+    [-0.17, 0.15, -0.20, 0.10, 1.0, 1.0, 0.95],
+    [0.17, 0.15, -0.20, 0.10, 1.0, 1.0, 0.95],
+    [0, 0.04, -0.27, 0.11, 1.35, 0.9, 0.8],
+    [-0.16, -0.02, -0.24, 0.09, 1.05, 0.9, 0.85],
+    [0.16, -0.02, -0.24, 0.09, 1.05, 0.9, 0.85],
+    [0.05, 0.24, 0.18, 0.075, 1.2, 0.75, 0.85], // cute front tuft
+    [-0.08, 0.22, 0.19, 0.065, 1.1, 0.75, 0.8]
+  ];
+  for (const [cx, cy, cz, r, sx, sy, sz] of curlSpecs) {
+    const curl = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), hairMat);
+    curl.position.set(cx, cy, cz);
+    curl.scale.set(sx, sy, sz);
+    curl.castShadow = true;
+    headGroup.add(curl);
+  }
+
+  // ---- EXPRESSIVE PIXAR FACE ----
+  const scleraMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.08, clearcoat: 1.0 });
+  const irisMat = new THREE.MeshPhysicalMaterial({ color: eyeColor, roughness: 0.12, clearcoat: 0.9 });
+  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0b0b12 });
+  const catchMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const eyelids = [];
+
+  for (const s of [-1, 1]) {
+    const eyeGrp = new THREE.Group();
+    eyeGrp.position.set(s * 0.115, 0.02, 0.265);
+    headGroup.add(eyeGrp);
+
+    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.068, 16, 14), scleraMat);
+    sclera.scale.set(1.0, 1.08, 0.72);
+    eyeGrp.add(sclera);
+
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.047, 14, 12), irisMat);
+    iris.position.set(0, -0.002, 0.036);
+    iris.scale.set(1.0, 1.05, 0.55);
+    eyeGrp.add(iris);
+
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 10), pupilMat);
+    pupil.position.set(0, -0.002, 0.055);
+    eyeGrp.add(pupil);
+
+    const catch1 = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), catchMat);
+    catch1.position.set(0.016, 0.018, 0.066);
+    eyeGrp.add(catch1);
+
+    const catch2 = new THREE.Mesh(new THREE.SphereGeometry(0.007, 8, 8), catchMat);
+    catch2.position.set(-0.014, -0.014, 0.065);
+    eyeGrp.add(catch2);
+
+    const lid = new THREE.Mesh(
+      new THREE.SphereGeometry(0.072, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      skinMat
+    );
+    lid.position.set(0, 0.012, 0.005);
+    lid.rotation.x = -0.68;
+    eyeGrp.add(lid);
+    eyelids.push(lid);
+
+    const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.013, 0.068, 6, 10), hairMat);
+    brow.position.set(s * 0.118, 0.118, 0.275);
+    brow.rotation.z = Math.PI / 2 - s * 0.14;
+    headGroup.add(brow);
+  }
+
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), skinMat);
+  nose.position.set(0, -0.042, 0.305);
+  nose.scale.set(1.18, 0.85, 0.92);
+  headGroup.add(nose);
+
+  const blushMat = new THREE.MeshStandardMaterial({
+    color: 0xff8ea3,
+    roughness: 0.72,
+    transparent: true,
+    opacity: 0.42
+  });
+  for (const s of [-1, 1]) {
+    const blush = new THREE.Mesh(new THREE.SphereGeometry(0.066, 12, 10), blushMat);
+    blush.position.set(s * 0.19, -0.075, 0.245);
+    blush.scale.set(1.15, 0.72, 0.42);
+    headGroup.add(blush);
+  }
+
+  const happySmile = new THREE.Mesh(
+    new THREE.TorusGeometry(0.056, 0.012, 8, 16, Math.PI),
+    new THREE.MeshStandardMaterial({ color: 0xc84b5c, roughness: 0.42 })
+  );
+  happySmile.position.set(0, -0.105, 0.285);
+  happySmile.rotation.z = Math.PI;
+  headGroup.add(happySmile);
+
+  const cryMouthGroup = new THREE.Group();
+  cryMouthGroup.position.set(0, -0.125, 0.278);
+  cryMouthGroup.visible = false;
+  headGroup.add(cryMouthGroup);
+  const cryOpen = new THREE.Mesh(
+    new THREE.SphereGeometry(0.062, 14, 12),
+    new THREE.MeshStandardMaterial({ color: 0x5c1824, roughness: 0.5 })
+  );
+  cryOpen.scale.set(1.15, 1.25, 0.55);
+  cryMouthGroup.add(cryOpen);
+  const tongue = new THREE.Mesh(
+    new THREE.SphereGeometry(0.036, 10, 8),
+    new THREE.MeshStandardMaterial({ color: 0xff6b81, roughness: 0.35 })
+  );
+  tongue.position.set(0, -0.03, 0.02);
+  tongue.scale.set(1.0, 0.55, 0.7);
+  cryMouthGroup.add(tongue);
+
+  // Sparkling animated tear streams when crying
   const tearMat = new THREE.MeshPhysicalMaterial({
-    color: 0x93c5fd,
-    roughness: 0.04,
-    transmission: 0.78,
-    emissive: 0x38bdf8,
+    color: 0x80e5ff,
+    emissive: 0x2499cc,
     emissiveIntensity: 0.45,
-    clearcoat: 1.0
+    roughness: 0.05,
+    clearcoat: 1.0,
+    transparent: true,
+    opacity: 0.88
   });
   const tears = [];
   for (const s of [-1, 1]) {
-    const tear = new THREE.Mesh(geoMedSphere, tearMat);
-    tear.scale.set(0.042, 0.065, 0.042);
-    tear.position.set(s * 0.16, -0.02, 0.34);
-    tear.visible = false;
-    head.add(tear);
-    tears.push(tear);
+    const tDrop = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 10), tearMat);
+    tDrop.scale.set(0.72, 1.4, 0.72);
+    tDrop.position.set(s * 0.14, -0.04, 0.305);
+    tDrop.visible = false;
+    headGroup.add(tDrop);
+    tears.push(tDrop);
   }
 
-  const bootieMat = new THREE.MeshPhysicalMaterial({
-    color: onesieColor,
-    roughness: 0.55,
-    sheen: 0.6
-  });
+  // ---- ARTICULATED 2-SEGMENT ARMS & LEGS WITH TODDLER SNEAKERS ----
+  function makeArm(side) {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.28, 0.14, 0.02);
+    const sleeve = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 10), onesieMat);
+    shoulder.add(sleeve);
 
-  const makeArm = (side) => {
-    const grp = new THREE.Group();
-    const upper = new THREE.Mesh(geoCapsule, skinMat);
-    upper.scale.set(0.16, 0.19, 0.16);
-    upper.position.y = -0.17;
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.13, 8, 12), skinMat);
+    upper.position.y = -0.10;
     upper.castShadow = true;
-    grp.add(upper);
+    shoulder.add(upper);
 
-    const hand = new THREE.Mesh(geoMedSphere, skinMat);
-    hand.scale.set(0.088, 0.075, 0.088);
-    hand.position.y = -0.35;
-    grp.add(hand);
-    const thumb = new THREE.Mesh(geoMedSphere, skinMat);
-    thumb.scale.set(0.036, 0.036, 0.036);
-    thumb.position.set(-side * 0.07, -0.35, 0.04);
-    grp.add(thumb);
-    for (let f = -1; f <= 1; f++) {
-      const fin = new THREE.Mesh(geoMedSphere, skinMat);
-      fin.scale.set(0.026, 0.035, 0.026);
-      fin.position.set(f * 0.036, -0.40, 0.03);
-      grp.add(fin);
-    }
-    return grp;
-  };
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.18;
+    shoulder.add(elbow);
 
-  const makeLeg = () => {
-    const grp = new THREE.Group();
-    const thigh = new THREE.Mesh(geoCapsule, skinMat);
-    thigh.scale.set(0.19, 0.19, 0.19);
-    thigh.position.y = -0.17;
+    const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.060, 0.12, 8, 12), skinMat);
+    fore.position.y = -0.08;
+    fore.castShadow = true;
+    elbow.add(fore);
+
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), skinMat);
+    hand.position.y = -0.17;
+    hand.scale.set(1.05, 0.9, 1.15);
+    elbow.add(hand);
+
+    torsoGroup.add(shoulder);
+    return { shoulder, elbow };
+  }
+
+  function makeLeg(side) {
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.155, -0.22, 0.0);
+
+    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.086, 0.13, 8, 14), skinMat);
+    thigh.position.y = -0.10;
     thigh.castShadow = true;
-    grp.add(thigh);
+    hip.add(thigh);
 
-    const bootie = new THREE.Mesh(geoRBox, bootieMat);
-    bootie.scale.set(0.16, 0.12, 0.23);
-    bootie.position.set(0, -0.35, 0.05);
-    bootie.castShadow = true;
-    grp.add(bootie);
-    return grp;
-  };
+    const knee = new THREE.Group();
+    knee.position.y = -0.19;
+    hip.add(knee);
+
+    const calf = new THREE.Mesh(new THREE.CapsuleGeometry(0.070, 0.12, 8, 12), skinMat);
+    calf.position.y = -0.09;
+    calf.castShadow = true;
+    knee.add(calf);
+
+    // Cute toddler sneaker (colored upper + white rubber sole + toe cap)
+    const shoe = new THREE.Group();
+    shoe.position.set(0, -0.19, 0.055);
+    const upperShoe = new THREE.Mesh(new RoundedBoxGeometry(0.135, 0.09, 0.21, 3, 0.03), sneakerMat);
+    upperShoe.castShadow = true;
+    shoe.add(upperShoe);
+    const sole = new THREE.Mesh(new RoundedBoxGeometry(0.145, 0.035, 0.225, 2, 0.012), soleMat);
+    sole.position.y = -0.042;
+    shoe.add(sole);
+    const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8), soleMat);
+    toeCap.position.set(0, -0.01, 0.085);
+    toeCap.scale.set(1.0, 0.72, 0.75);
+    shoe.add(toeCap);
+    knee.add(shoe);
+
+    torsoGroup.add(hip);
+    return { hip, knee };
+  }
 
   const armL = makeArm(-1);
-  armL.position.set(-0.34, 0.72, 0.04);
   const armR = makeArm(1);
-  armR.position.set(0.34, 0.72, 0.04);
-  const legL = makeLeg();
-  legL.position.set(-0.17, 0.30, 0);
-  const legR = makeLeg();
-  legR.position.set(0.17, 0.30, 0);
-  bodyRig.add(armL, armR, legL, legR);
+  const legL = makeLeg(-1);
+  const legR = makeLeg(1);
 
-  // HARD-SURFACE BEVELLED VEHICLES
-  const vehicles = new THREE.Group();
-  squashRig.add(vehicles);
+  // ---- POWER-UP VEHICLES (TIERS 1-5) ----
+  const vehicleGroup = new THREE.Group();
+  root.add(vehicleGroup);
 
-  const rubberMat = new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.72 });
-  const rimMat = new THREE.MeshPhysicalMaterial({ color: 0xfef08a, roughness: 0.2, metalness: 0.7, clearcoat: 0.8 });
-  const chromeMat = new THREE.MeshPhysicalMaterial({ color: 0xe8edf2, roughness: 0.12, metalness: 0.92, clearcoat: 1.0 });
-  const woodToyMat = new THREE.MeshPhysicalMaterial({ color: 0xf4a261, roughness: 0.35, clearcoat: 0.45 });
+  const woodMat = new THREE.MeshPhysicalMaterial({ color: 0xdfb17b, roughness: 0.48, clearcoat: 0.2 });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe6ecf5, roughness: 0.14, metalness: 0.94 });
+  const rubberMat = new THREE.MeshStandardMaterial({ color: 0x22252c, roughness: 0.85 });
 
-  const spinningWheels = [];
-  const makeWheel = (r = 0.17, w = 0.085) => {
-    const wg = new THREE.Group();
-    const tire = new THREE.Mesh(geoCyl, rubberMat);
-    tire.rotation.z = Math.PI * 0.5;
-    tire.scale.set(r, w, r);
-    tire.castShadow = true;
-    const hub = new THREE.Mesh(geoCyl, rimMat);
-    hub.rotation.z = Math.PI * 0.5;
-    hub.scale.set(r * 0.58, w + 0.012, r * 0.58);
-    const spoke = new THREE.Mesh(geoRBox, chromeMat);
-    spoke.scale.set(w + 0.018, r * 1.1, 0.03);
-    wg.add(tire, hub, spoke);
-    spinningWheels.push(wg);
-    return wg;
-  };
-
-  // Tier 1: Push Walker
-  const vWalker = new THREE.Group();
-  const walkerBlue = new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, roughness: 0.22, clearcoat: 0.85 });
-  const wTray = new THREE.Mesh(geoRBox, walkerBlue);
-  wTray.scale.set(0.80, 0.38, 0.52);
-  wTray.position.set(0, 0.34, 0.58);
-  wTray.castShadow = true;
-  vWalker.add(wTray);
-  const beadBar = new THREE.Mesh(geoCyl, chromeMat);
-  beadBar.rotation.z = Math.PI * 0.5;
-  beadBar.scale.set(0.02, 0.66, 0.02);
-  beadBar.position.set(0, 0.56, 0.78);
-  vWalker.add(beadBar);
-  [0xff595e, 0xffca3a, 0x38d39f, 0xa855f7].forEach((bc, bi) => {
-    const bead = new THREE.Mesh(geoMedSphere, new THREE.MeshPhysicalMaterial({ color: bc, roughness: 0.15, clearcoat: 1.0 }));
-    bead.scale.set(0.065, 0.065, 0.065);
-    bead.position.set(-0.21 + bi * 0.14, 0.56, 0.78);
-    vWalker.add(bead);
-  });
-  const wHandle = new THREE.Mesh(geoCyl, woodToyMat);
-  wHandle.rotation.z = Math.PI * 0.5;
-  wHandle.scale.set(0.038, 0.76, 0.038);
-  wHandle.position.set(0, 0.80, 0.36);
-  vWalker.add(wHandle);
-  for (const s of [-0.35, 0.35]) {
-    const strut = new THREE.Mesh(geoCyl, woodToyMat);
-    strut.scale.set(0.032, 0.50, 0.032);
-    strut.position.set(s, 0.58, 0.45);
-    strut.rotation.x = -0.35;
-    vWalker.add(strut);
-    for (const z of [0.36, 0.78]) {
-      const wh = makeWheel(0.14, 0.075);
-      wh.position.set(s * 1.18, 0.14, z);
-      vWalker.add(wh);
+  // Tier 1: Push Walker (wooden Montessori abacus walker)
+  const walker = new THREE.Group();
+  const wBody = new THREE.Mesh(new RoundedBoxGeometry(0.95, 0.44, 0.56, 3, 0.06), new THREE.MeshPhysicalMaterial({ color: 0x4ea8f5, roughness: 0.26, clearcoat: 0.65 }));
+  wBody.position.set(0, 0.42, 0.48);
+  wBody.castShadow = true;
+  walker.add(wBody);
+  const wBar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.98, 12), woodMat);
+  wBar.rotation.z = Math.PI / 2;
+  wBar.position.set(0, 0.86, 0.26);
+  walker.add(wBar);
+  for (const s of [-0.42, 0.42]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.54, 10), woodMat);
+    post.position.set(s, 0.62, 0.34);
+    post.rotation.x = -0.35;
+    walker.add(post);
+    for (const wz of [0.28, 0.68]) {
+      const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.08, 18), rubberMat);
+      wh.rotation.z = Math.PI / 2;
+      wh.position.set(s * 1.15, 0.15, wz);
+      walker.add(wh);
     }
   }
-  vWalker.visible = false;
-  vehicles.add(vWalker);
+  const beadCols = [0xff5e7e, 0xffca3a, 0x38d39f, 0xa855f7, 0xff8c42];
+  for (let bi = 0; bi < 5; bi++) {
+    const bead = new THREE.Mesh(
+      new THREE.SphereGeometry(0.056, 12, 10),
+      new THREE.MeshPhysicalMaterial({ color: beadCols[bi], roughness: 0.22, clearcoat: 0.7 })
+    );
+    bead.position.set(-0.28 + bi * 0.14, 0.68, 0.50);
+    walker.add(bead);
+  }
+  walker.visible = false;
+  vehicleGroup.add(walker);
 
   // Tier 2: Tricycle
-  const vTrike = new THREE.Group();
-  const trikeRed = new THREE.MeshPhysicalMaterial({ color: 0xe63946, roughness: 0.16, metalness: 0.15, clearcoat: 1.0 });
-  const tFrame = new THREE.Mesh(geoRBox, trikeRed);
-  tFrame.scale.set(0.28, 0.16, 0.96);
-  tFrame.position.set(0, 0.34, 0.14);
-  tFrame.castShadow = true;
-  vTrike.add(tFrame);
-  const tFork = new THREE.Mesh(geoCyl, chromeMat);
-  tFork.scale.set(0.042, 0.68, 0.042);
-  tFork.position.set(0, 0.58, 0.56);
-  tFork.rotation.x = -0.24;
-  vTrike.add(tFork);
-  const tBar = new THREE.Mesh(geoCyl, chromeMat);
-  tBar.rotation.z = Math.PI * 0.5;
-  tBar.scale.set(0.03, 0.68, 0.03);
-  tBar.position.set(0, 0.88, 0.48);
-  vTrike.add(tBar);
-  const bell = new THREE.Mesh(geoMedSphere, rimMat);
-  bell.scale.set(0.06, 0.05, 0.06);
-  bell.position.set(0.16, 0.92, 0.48);
-  vTrike.add(bell);
-  const fW = makeWheel(0.23, 0.095);
-  fW.position.set(0, 0.23, 0.64);
-  const rWL = makeWheel(0.18, 0.085);
-  rWL.position.set(-0.38, 0.18, -0.28);
-  const rWR = makeWheel(0.18, 0.085);
-  rWR.position.set(0.38, 0.18, -0.28);
-  vTrike.add(fW, rWL, rWR);
-  vTrike.visible = false;
-  vehicles.add(vTrike);
+  const trike = new THREE.Group();
+  const trikeRed = new THREE.MeshPhysicalMaterial({ color: 0xe63946, roughness: 0.2, clearcoat: 0.85 });
+  const tFrame = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 1.05, 12), trikeRed);
+  tFrame.rotation.x = Math.PI / 2;
+  tFrame.position.set(0, 0.36, 0.06);
+  trike.add(tFrame);
+  const tFork = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.64, 10), chromeMat);
+  tFork.position.set(0, 0.56, 0.56);
+  tFork.rotation.x = -0.25;
+  trike.add(tFork);
+  const tHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.76, 10), chromeMat);
+  tHandle.rotation.z = Math.PI / 2;
+  tHandle.position.set(0, 0.84, 0.48);
+  trike.add(tHandle);
+  const frontWh = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.056, 12, 24), rubberMat);
+  frontWh.rotation.y = Math.PI / 2;
+  frontWh.position.set(0, 0.28, 0.62);
+  trike.add(frontWh);
+  for (const s of [-0.42, 0.42]) {
+    const rw = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.05, 10, 20), rubberMat);
+    rw.rotation.y = Math.PI / 2;
+    rw.position.set(s, 0.23, -0.34);
+    trike.add(rw);
+  }
+  trike.visible = false;
+  vehicleGroup.add(trike);
 
   // Tier 3: Balance Bike
-  const vBike = new THREE.Group();
-  const bikeMat = new THREE.MeshPhysicalMaterial({ color: 0x10b981, roughness: 0.16, metalness: 0.2, clearcoat: 1.0 });
-  const bFrame = new THREE.Mesh(geoRBox, bikeMat);
-  bFrame.scale.set(0.16, 0.22, 1.12);
-  bFrame.position.set(0, 0.39, 0.08);
-  bFrame.castShadow = true;
-  vBike.add(bFrame);
-  const bBar = new THREE.Mesh(geoCyl, chromeMat);
-  bBar.rotation.z = Math.PI * 0.5;
-  bBar.scale.set(0.032, 0.70, 0.032);
-  bBar.position.set(0, 0.90, 0.48);
-  vBike.add(bBar);
-  const bfW = makeWheel(0.25, 0.095);
-  bfW.position.set(0, 0.25, 0.64);
-  const brW = makeWheel(0.25, 0.095);
-  brW.position.set(0, 0.25, -0.46);
-  vBike.add(bfW, brW);
-  vBike.visible = false;
-  vehicles.add(vBike);
-
-  // Tier 4: Pedal Toy Car
-  const vCar = new THREE.Group();
-  const carMat = new THREE.MeshPhysicalMaterial({ color: 0xffb703, roughness: 0.14, metalness: 0.22, clearcoat: 1.0 });
-  const cChassis = new THREE.Mesh(geoRBox, carMat);
-  cChassis.scale.set(1.02, 0.44, 1.56);
-  cChassis.position.set(0, 0.36, 0.08);
-  cChassis.castShadow = true;
-  vCar.add(cChassis);
-  const cHood = new THREE.Mesh(geoRBox, carMat);
-  cHood.scale.set(0.90, 0.24, 0.58);
-  cHood.position.set(0, 0.58, 0.54);
-  vCar.add(cHood);
-  const grille = new THREE.Mesh(geoRBox, chromeMat);
-  grille.scale.set(0.56, 0.20, 0.08);
-  grille.position.set(0, 0.38, 0.87);
-  vCar.add(grille);
-  const windshield = new THREE.Mesh(geoRBox, new THREE.MeshPhysicalMaterial({
-    color: 0xdbeafe,
-    roughness: 0.05,
-    transmission: 0.72,
-    clearcoat: 1.0
-  }));
-  windshield.scale.set(0.84, 0.32, 0.05);
-  windshield.position.set(0, 0.76, 0.32);
-  windshield.rotation.x = -0.35;
-  vCar.add(windshield);
-  const hlMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3b0, emissiveIntensity: 2.2 });
-  for (const s of [-0.34, 0.34]) {
-    const hl = new THREE.Mesh(geoMedSphere, hlMat);
-    hl.scale.set(0.11, 0.11, 0.07);
-    hl.position.set(s, 0.48, 0.86);
-    vCar.add(hl);
+  const bike = new THREE.Group();
+  const bikeTeal = new THREE.MeshPhysicalMaterial({ color: 0x22c58b, roughness: 0.2, clearcoat: 0.8 });
+  const bTube = new THREE.Mesh(new RoundedBoxGeometry(0.12, 0.14, 1.04, 3, 0.04), bikeTeal);
+  bTube.position.set(0, 0.40, 0.04);
+  bike.add(bTube);
+  const bBar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.74, 10), chromeMat);
+  bBar.rotation.z = Math.PI / 2;
+  bBar.position.set(0, 0.84, 0.45);
+  bike.add(bBar);
+  for (const bz of [-0.45, 0.56]) {
+    const wh = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.052, 12, 24), rubberMat);
+    wh.rotation.y = Math.PI / 2;
+    wh.position.set(0, 0.28, bz);
+    bike.add(wh);
   }
-  const shieldMesh = new THREE.Mesh(geoTorus, new THREE.MeshStandardMaterial({
-    color: 0x38bdf8,
-    emissive: 0x0ea5e9,
-    emissiveIntensity: 1.85,
-    transparent: true,
-    opacity: 0.72
-  }));
-  shieldMesh.rotation.x = Math.PI * 0.5;
-  shieldMesh.scale.set(0.72, 0.96, 0.36);
-  shieldMesh.position.set(0, 0.38, 0.16);
-  vCar.add(shieldMesh);
-  for (const sx of [-0.54, 0.54]) {
-    for (const sz of [-0.44, 0.56]) {
-      const cw = makeWheel(0.21, 0.115);
-      cw.position.set(sx, 0.21, sz);
-      vCar.add(cw);
+  bike.visible = false;
+  vehicleGroup.add(bike);
+
+  // Tier 4: Pedal Toy Car (Real Khronos CC0 ToyCar.glb + bumper shield!)
+  const car = new THREE.Group();
+  const carVisualHolder = new THREE.Group();
+  car.add(carVisualHolder);
+
+  // Fallback procedural car until GLB attaches
+  const fallbackCar = new THREE.Mesh(
+    new RoundedBoxGeometry(1.18, 0.46, 1.65, 4, 0.12),
+    new THREE.MeshPhysicalMaterial({ color: 0xffc633, roughness: 0.18, clearcoat: 1.0 })
+  );
+  fallbackCar.position.set(0, 0.36, 0.05);
+  carVisualHolder.add(fallbackCar);
+
+  function attachToyCarGLB() {
+    const glb = cloneModelScaled('toycar', 0.72);
+    if (glb) {
+      carVisualHolder.clear();
+      glb.rotation.y = 0;
+      glb.position.set(0, 0.02, 0.12);
+      carVisualHolder.add(glb);
     }
   }
-  vCar.visible = false;
-  vehicles.add(vCar);
+  loadModel('toycar').then(attachToyCarGLB);
 
-  // Tier 5: Rocket Stroller
-  const vRocket = new THREE.Group();
-  const rocketMat = new THREE.MeshPhysicalMaterial({ color: 0x7c3aed, roughness: 0.12, metalness: 0.45, clearcoat: 1.0 });
-  const rPod = new THREE.Mesh(geoRBox, rocketMat);
-  rPod.scale.set(0.98, 0.48, 1.52);
-  rPod.position.set(0, 0.42, 0.08);
-  rPod.castShadow = true;
-  vRocket.add(rPod);
-  const noseCone = new THREE.Mesh(geoMedSphere, new THREE.MeshPhysicalMaterial({ color: 0xf43f5e, roughness: 0.14, clearcoat: 1.0 }));
-  noseCone.scale.set(0.46, 0.26, 0.42);
-  noseCone.position.set(0, 0.44, 0.86);
-  vRocket.add(noseCone);
-  for (const sx of [-1, 1]) {
-    const fin = new THREE.Mesh(geoRBox, new THREE.MeshPhysicalMaterial({ color: 0xffca3a, roughness: 0.18, clearcoat: 0.9 }));
-    fin.scale.set(0.36, 0.08, 0.56);
-    fin.position.set(sx * 0.62, 0.38, -0.35);
-    fin.rotation.z = sx * -0.25;
-    vRocket.add(fin);
-  }
-  const flameOuterMat = new THREE.MeshStandardMaterial({
-    color: 0xffdd55,
-    emissive: 0xff6b00,
-    emissiveIntensity: 3.0,
+  const shieldMat = new THREE.MeshPhysicalMaterial({
+    color: 0x56d8ff,
+    emissive: 0x2288ff,
+    emissiveIntensity: 0.55,
     transparent: true,
-    opacity: 0.92
+    opacity: 0.24,
+    roughness: 0.08,
+    transmission: 0.4
   });
-  const flameCoreMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    emissive: 0x38bdf8,
-    emissiveIntensity: 3.4,
-    transparent: true,
-    opacity: 0.95
-  });
+  const shieldBubble = new THREE.Mesh(new THREE.SphereGeometry(1.15, 22, 16), shieldMat);
+  shieldBubble.position.set(0, 0.68, 0.05);
+  shieldBubble.visible = false;
+  car.add(shieldBubble);
+  car.visible = false;
+  vehicleGroup.add(car);
+
+  // Tier 5: Rocket Stroller (sleek metallic chassis + twin plasma thrusters!)
+  const rocket = new THREE.Group();
+  const rPurple = new THREE.MeshPhysicalMaterial({ color: 0x8b46e5, roughness: 0.16, metalness: 0.35, clearcoat: 1.0 });
+  const rChassis = new THREE.Mesh(new RoundedBoxGeometry(1.16, 0.46, 1.54, 4, 0.12), rPurple);
+  rChassis.position.set(0, 0.42, 0.02);
+  rChassis.castShadow = true;
+  rocket.add(rChassis);
   const flames = [];
-  for (const sx of [-0.32, 0.32]) {
-    const thruster = new THREE.Mesh(geoCyl, chromeMat);
-    thruster.rotation.x = Math.PI * 0.5;
-    thruster.scale.set(0.16, 0.62, 0.16);
-    thruster.position.set(sx, 0.44, -0.82);
-    vRocket.add(thruster);
-
-    const flame = new THREE.Mesh(geoCone, flameOuterMat);
-    flame.rotation.x = -Math.PI * 0.5;
-    flame.scale.set(0.15, 0.72, 0.15);
-    flame.position.set(sx, 0.44, -1.36);
-    vRocket.add(flame);
-
-    const core = new THREE.Mesh(geoCone, flameCoreMat);
-    core.rotation.x = -Math.PI * 0.5;
-    core.scale.set(0.08, 0.45, 0.08);
-    core.position.set(sx, 0.44, -1.20);
-    vRocket.add(core);
-    flames.push(flame);
-
-    for (const sz of [-0.42, 0.52]) {
-      const rw = makeWheel(0.22, 0.105);
-      rw.position.set(sx * 1.72, 0.22, sz);
-      vRocket.add(rw);
-    }
+  for (const s of [-0.42, 0.42]) {
+    const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.19, 0.88, 16), chromeMat);
+    pod.rotation.x = Math.PI / 2;
+    pod.position.set(s, 0.48, -0.56);
+    rocket.add(pod);
+    const fin = new THREE.Mesh(new RoundedBoxGeometry(0.05, 0.34, 0.44, 2, 0.015), new THREE.MeshStandardMaterial({ color: 0xffca3a, metalness: 0.6, roughness: 0.25 }));
+    fin.position.set(s * 1.38, 0.52, -0.68);
+    fin.rotation.z = s * 0.35;
+    rocket.add(fin);
+    const fl = new THREE.Mesh(
+      new THREE.ConeGeometry(0.16, 0.95, 14),
+      new THREE.MeshBasicMaterial({ color: 0xff9e2c, transparent: true, opacity: 0.92 })
+    );
+    fl.rotation.x = -Math.PI / 2;
+    fl.position.set(s, 0.48, -1.36);
+    rocket.add(fl);
+    flames.push(fl);
   }
-  vRocket.visible = false;
-  vehicles.add(vRocket);
+  rocket.visible = false;
+  vehicleGroup.add(rocket);
 
-  const vehicleList = [null, vWalker, vTrike, vBike, vCar, vRocket];
+  const vehicles = [null, walker, trike, bike, car, rocket];
 
   function setTierVisual(tier, hasShield = false) {
-    vehicleList.forEach((v, i) => {
-      if (v) v.visible = i === tier;
-    });
-    shieldMesh.visible = tier === 4 && hasShield;
-    contactShadow.scale.set(tier >= 4 ? 2.3 : 1.7, tier >= 4 ? 2.7 : 1.9, 1);
+    for (let i = 1; i < vehicles.length; i++) {
+      if (vehicles[i]) vehicles[i].visible = i === tier;
+    }
+    shieldBubble.visible = tier === 4 && hasShield;
   }
 
   function updateAnim(t, speed, tier, isCrying, isHugging, turboActive, jumpY = 0) {
-    const hFade = Math.max(0.25, 1.0 - jumpY * 0.28);
-    contactShadow.position.y = 0.018 - jumpY;
-    contactShadow.material.opacity = 0.8 * hFade;
+    const stride = t * (4.2 + speed * 0.55);
 
-    for (const wh of spinningWheels) wh.rotation.x += speed * 0.045;
-
-    const stretchY = jumpY > 0.05 ? 1.0 + Math.min(0.14, jumpY * 0.08) : 1.0 + Math.sin(t * 10) * 0.018;
-    const squashXZ = 1.0 / Math.sqrt(stretchY);
-    squashRig.scale.set(squashXZ, stretchY, squashXZ);
-
-    const blink = isCrying ? 0.35 + Math.abs(Math.sin(t * 14)) * 0.35 : ((t % 3.6) > 3.48 ? 0.12 : 1.0);
-    for (const e of eyes) e.scale.y = blink;
-
-    brows[0].rotation.z = Math.PI * 0.5 + (isCrying ? 0.38 : -0.14);
-    brows[1].rotation.z = Math.PI * 0.5 + (isCrying ? -0.38 : 0.14);
-
-    for (const tr of tears) tr.visible = isCrying;
-    if (isCrying) {
-      bodyRig.rotation.x = 0.06;
-      bodyRig.position.set(0, 0.03, 0);
-      head.rotation.z = Math.sin(t * 14) * 0.15;
-      head.rotation.x = -0.18 + Math.sin(t * 10) * 0.08;
-      mouth.scale.set(0.145, 0.13 + Math.sin(t * 18) * 0.035, 0.05);
-      armL.rotation.x = -1.65 + Math.sin(t * 16) * 0.28;
-      armR.rotation.x = -1.65 - Math.sin(t * 16) * 0.28;
-      legL.rotation.x = -1.35;
-      legR.rotation.x = -1.35;
-      tears.forEach((tr, idx) => {
-        const drop = (t * 2.4 + idx * 0.45) % 1;
-        tr.position.y = -0.02 - drop * 0.28;
-      });
-      return;
+    // Subtle eye blinking
+    const blinkCycle = (t * 0.45 + (isPlayer ? 0 : 1.7)) % 3.6;
+    const isBlink = blinkCycle > 3.48;
+    for (const lid of eyelids) {
+      lid.rotation.x = isCrying ? -0.18 : isBlink ? 0.12 : -0.68;
     }
 
-    mouth.scale.set(0.095, 0.05, 0.04);
-    head.rotation.z = Math.sin(t * 4.5) * 0.045;
+    // Contact shadow softens as baby jumps
+    const shScale = Math.max(0.45, 1.0 - jumpY * 0.26);
+    contactShadow.scale.setScalar(shScale);
+    contactShadow.material.opacity = Math.max(0.18, 0.74 - jumpY * 0.24);
 
     if (isHugging) {
-      bodyRig.rotation.x = 0;
-      bodyRig.position.set(0, 0.26 + Math.sin(t * 5) * 0.05, 0);
-      armL.rotation.x = -1.35;
-      armR.rotation.x = -1.35;
-      legL.rotation.x = 0.1;
-      legR.rotation.x = -0.1;
+      bodyRig.position.y = 0.08 + Math.abs(Math.sin(t * 3.8)) * 0.05;
+      torsoGroup.rotation.set(0.18, Math.sin(t * 2.2) * 0.08, 0);
+      headGroup.rotation.set(-0.22, 0, Math.sin(t * 2.4) * 0.12);
+      armL.shoulder.rotation.set(-1.35, 0, 0.35);
+      armR.shoulder.rotation.set(-1.35, 0, -0.35);
+      armL.elbow.rotation.set(-0.45, 0, 0);
+      armR.elbow.rotation.set(-0.45, 0, 0);
+      legL.hip.rotation.set(0, 0, 0);
+      legR.hip.rotation.set(0, 0, 0);
+      legL.knee.rotation.set(0, 0, 0);
+      legR.knee.rotation.set(0, 0, 0);
+      happySmile.visible = true;
+      cryMouthGroup.visible = false;
+      for (const td of tears) td.visible = false;
       return;
     }
 
-    const cycle = t * Math.max(4.5, speed * 1.45);
+    if (isCrying) {
+      bodyRig.position.y = -0.14;
+      torsoGroup.rotation.set(-0.14, 0, Math.sin(t * 14) * 0.06);
+      headGroup.rotation.set(-0.26 + Math.sin(t * 16) * 0.08, Math.sin(t * 9) * 0.16, 0);
+      armL.shoulder.rotation.set(-1.6 + Math.sin(t * 14) * 0.25, 0, 0.55);
+      armR.shoulder.rotation.set(-1.6 - Math.sin(t * 14) * 0.25, 0, -0.55);
+      armL.elbow.rotation.set(-0.85, 0, 0);
+      armR.elbow.rotation.set(-0.85, 0, 0);
+      legL.hip.rotation.set(-1.3, 0, -0.32);
+      legR.hip.rotation.set(-1.3, 0, 0.32);
+      legL.knee.rotation.set(0.35, 0, 0);
+      legR.knee.rotation.set(0.35, 0, 0);
+      happySmile.visible = false;
+      cryMouthGroup.visible = true;
+      for (let i = 0; i < tears.length; i++) {
+        tears[i].visible = true;
+        tears[i].position.y = -0.02 - ((t * 1.45 + i * 0.5) % 0.28);
+      }
+      return;
+    }
+
+    happySmile.visible = true;
+    cryMouthGroup.visible = false;
+    for (const td of tears) td.visible = false;
+
     if (tier === 0) {
-      bodyRig.rotation.x = 1.15;
-      bodyRig.rotation.z = Math.sin(cycle) * 0.08;
-      bodyRig.position.set(0, 0.35 + Math.abs(Math.sin(cycle)) * 0.055, 0);
-      head.rotation.x = -0.92 + Math.sin(cycle * 2) * 0.04;
-      armL.rotation.x = -0.92 + Math.sin(cycle) * 0.70;
-      armR.rotation.x = -0.92 - Math.sin(cycle) * 0.70;
-      legL.rotation.x = -0.60 - Math.sin(cycle) * 0.70;
-      legR.rotation.x = -0.60 + Math.sin(cycle) * 0.70;
+      // True 4-limbed diagonal Pixar crawl cycle!
+      bodyRig.position.y = -0.08 + Math.abs(Math.sin(stride)) * 0.045;
+      torsoGroup.rotation.set(1.06, Math.sin(stride) * 0.12, Math.sin(stride) * 0.08);
+      headGroup.rotation.set(-0.82 + Math.sin(stride * 2) * 0.05, 0, 0);
+
+      const sL = Math.sin(stride);
+      const sR = Math.sin(stride + Math.PI);
+      armL.shoulder.rotation.set(-1.15 + sL * 0.55, 0, 0.12);
+      armR.shoulder.rotation.set(-1.15 + sR * 0.55, 0, -0.12);
+      armL.elbow.rotation.set(-0.25 - Math.max(0, sL) * 0.35, 0, 0);
+      armR.elbow.rotation.set(-0.25 - Math.max(0, sR) * 0.35, 0, 0);
+
+      // Diagonal legs (right knee advances with left arm)
+      legL.hip.rotation.set(-0.85 + sR * 0.62, 0, -0.14);
+      legR.hip.rotation.set(-0.85 + sL * 0.62, 0, 0.14);
+      legL.knee.rotation.set(1.25 + Math.max(0, -sR) * 0.4, 0, 0);
+      legR.knee.rotation.set(1.25 + Math.max(0, -sL) * 0.4, 0, 0);
     } else if (tier === 1) {
-      bodyRig.rotation.x = 0.15;
-      bodyRig.rotation.z = Math.sin(cycle) * 0.06;
-      bodyRig.position.set(0, 0.24 + Math.abs(Math.sin(cycle)) * 0.045, -0.12);
-      head.rotation.x = -0.06;
-      armL.rotation.x = -1.1;
-      armR.rotation.x = -1.1;
-      legL.rotation.x = Math.sin(cycle) * 0.58;
-      legR.rotation.x = -Math.sin(cycle) * 0.58;
+      bodyRig.position.y = 0.04 + Math.abs(Math.sin(stride)) * 0.07;
+      torsoGroup.rotation.set(0.18, 0, Math.sin(stride) * 0.07);
+      headGroup.rotation.set(-0.1, 0, 0);
+      armL.shoulder.rotation.set(-1.12, 0, 0.14);
+      armR.shoulder.rotation.set(-1.12, 0, -0.14);
+      armL.elbow.rotation.set(-0.2, 0, 0);
+      armR.elbow.rotation.set(-0.2, 0, 0);
+      legL.hip.rotation.set(Math.sin(stride) * 0.55, 0, 0);
+      legR.hip.rotation.set(-Math.sin(stride) * 0.55, 0, 0);
+      legL.knee.rotation.set(Math.max(0, -Math.sin(stride)) * 0.65, 0, 0);
+      legR.knee.rotation.set(Math.max(0, Math.sin(stride)) * 0.65, 0, 0);
     } else {
-      bodyRig.rotation.x = 0.10;
-      bodyRig.rotation.z = 0;
-      bodyRig.position.set(0, tier >= 4 ? 0.36 : 0.31, -0.06);
-      head.rotation.x = -0.05;
-      armL.rotation.x = -1.05;
-      armR.rotation.x = -1.05;
-      legL.rotation.x = -0.9 + Math.sin(cycle * 1.25) * 0.38;
-      legR.rotation.x = -0.9 - Math.sin(cycle * 1.25) * 0.38;
+      const seatY = tier === 4 || tier === 5 ? 0.36 : 0.28;
+      bodyRig.position.y = seatY + Math.sin(t * 9) * 0.02;
+      torsoGroup.rotation.set(0.12, 0, 0);
+      headGroup.rotation.set(-0.08, Math.sin(t * 2.5) * 0.05, 0);
+      armL.shoulder.rotation.set(-1.02, 0, 0.24);
+      armR.shoulder.rotation.set(-1.02, 0, -0.24);
+      armL.elbow.rotation.set(-0.25, 0, 0);
+      armR.elbow.rotation.set(-0.25, 0, 0);
+      legL.hip.rotation.set(-0.95 + Math.sin(stride) * 0.35, 0, -0.18);
+      legR.hip.rotation.set(-0.95 - Math.sin(stride) * 0.35, 0, 0.18);
+      legL.knee.rotation.set(0.85, 0, 0);
+      legR.knee.rotation.set(0.85, 0, 0);
     }
 
     if (tier === 5) {
-      const fScale = turboActive ? 1.85 + Math.sin(t * 50) * 0.38 : 0.90 + Math.sin(t * 32) * 0.18;
-      flames.forEach((f) => {
-        f.scale.y = 0.72 * fScale;
-      });
+      for (const fl of flames) {
+        const sc = turboActive ? 1.45 + Math.sin(t * 36) * 0.35 : 0.72 + Math.sin(t * 20) * 0.18;
+        fl.scale.set(1, sc, 1);
+      }
     }
   }
 
-  return { root, setTierVisual, updateAnim, skinMat };
+  return { root, setTierVisual, updateAnim };
 }
 
+/**
+ * Original chaser: THE CRUMBLE BEAST — 3-shell fuzzy cookie-dough monster with
+ * protruding chocolate chips, expressive brows, glossy googly eyes & chattering jaw.
+ */
 export function createCrumbleBeast() {
   const root = new THREE.Group();
-  const plushPBR = getPolyHavenPBR('plush', 3, 3);
-  const furAlpha = getFurShellAlpha();
+  root.name = 'crumble_beast';
 
-  const shadow = makeContactShadow(2.15);
-  root.add(shadow);
+  const contactShadow = makeContactShadow(2.4);
+  root.add(contactShadow);
 
+  const plush = getPlushSet(3, 3);
   const doughMat = new THREE.MeshPhysicalMaterial({
-    color: 0xc9823c,
-    map: plushPBR.map,
-    normalMap: plushPBR.normalMap,
-    normalScale: new THREE.Vector2(1.4, 1.4),
-    roughnessMap: plushPBR.roughnessMap,
-    roughness: 0.92,
-    sheen: 0.95,
+    color: 0xc27b3c,
+    map: plush.map,
+    normalMap: plush.normalMap,
+    normalScale: new THREE.Vector2(1.2, 1.2),
+    roughnessMap: plush.roughnessMap,
+    roughness: 0.94,
+    sheen: 0.75,
     sheenRoughness: 0.75,
-    sheenColor: new THREE.Color(0xffe4bd)
+    sheenColor: new THREE.Color(0xf2bd80)
   });
 
   const chipMat = new THREE.MeshPhysicalMaterial({
-    color: 0x2b1408,
-    roughness: 0.25,
-    clearcoat: 0.65
+    color: 0x261209,
+    roughness: 0.28,
+    clearcoat: 0.55
   });
-  const eyeWhiteMat = new THREE.MeshPhysicalMaterial({
-    color: 0xfff8e6,
-    emissive: 0xffb703,
-    emissiveIntensity: 0.75,
-    roughness: 0.08,
-    clearcoat: 1.0
-  });
-  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x160a04 });
 
   const body = new THREE.Group();
+  body.position.y = 1.78;
   root.add(body);
 
-  const torso = new THREE.Mesh(geoHiSphere, doughMat);
-  torso.scale.set(1.58, 1.50, 1.42);
-  torso.position.set(0, 1.68, 0);
-  torso.castShadow = true;
-  torso.receiveShadow = true;
-  body.add(torso);
+  const core = new THREE.Mesh(new THREE.SphereGeometry(1.56, 30, 22), doughMat);
+  core.scale.set(1.12, 1.02, 0.96);
+  core.castShadow = true;
+  core.receiveShadow = true;
+  body.add(core);
 
-  // 3 Concentric Fur / Fuzz Shells around torso
-  for (let sh = 1; sh <= 3; sh++) {
-    const shellMat = new THREE.MeshStandardMaterial({
-      color: sh === 3 ? 0xe6ac6e : 0xd49250,
-      alphaMap: furAlpha,
-      transparent: true,
-      opacity: 0.68 - sh * 0.16,
-      alphaTest: 0.18 + sh * 0.1,
-      roughness: 0.95,
-      side: THREE.FrontSide
+  // 3 concentric alpha-dithered fur shells for plush fuzzy silhouette
+  const shellConfigs = [
+    { scale: 1.045, density: 0.58, color: 0xcf8745, seed: 11 },
+    { scale: 1.09, density: 0.42, color: 0xda9452, seed: 23 },
+    { scale: 1.135, density: 0.28, color: 0xe6a564, seed: 37 }
+  ];
+  for (const sc of shellConfigs) {
+    const fMat = new THREE.MeshStandardMaterial({
+      color: sc.color,
+      alphaMap: makeFurShellAlpha(sc.density, sc.seed),
+      alphaTest: 0.35,
+      roughness: 0.96,
+      side: THREE.DoubleSide
     });
-    const shell = new THREE.Mesh(geoHiSphere, shellMat);
-    const s = 1 + sh * 0.036;
-    shell.scale.set(1.58 * s, 1.50 * s, 1.42 * s);
-    shell.position.set(0, 1.68, 0);
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(1.56, 26, 18), fMat);
+    shell.scale.set(1.12 * sc.scale, 1.02 * sc.scale, 0.96 * sc.scale);
     body.add(shell);
   }
 
-  const chipCoords = [
-    [-0.96, 2.02, 0.98], [0.88, 2.18, 0.92], [0.10, 1.25, 1.38],
-    [-0.75, 1.18, 1.15], [1.14, 1.42, 0.78], [-1.25, 1.75, 0.25],
-    [0.95, 2.55, 0.35], [-0.35, 2.85, 0.55], [0.45, 0.95, 1.22]
-  ];
-  chipCoords.forEach(([cx, cy, cz]) => {
-    const ch = new THREE.Mesh(geoMedSphere, chipMat);
-    ch.scale.set(0.25, 0.21, 0.19);
-    ch.position.set(cx, cy, cz);
-    ch.castShadow = true;
-    body.add(ch);
-  });
+  for (let i = 0; i < 34; i++) {
+    const phi = Math.acos(1 - (2 * (i + 0.5)) / 34);
+    const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+    const chip = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14 + (i % 3) * 0.045, 0), chipMat);
+    chip.position.set(
+      Math.sin(phi) * Math.cos(theta) * 1.72,
+      Math.cos(phi) * 1.56,
+      Math.sin(phi) * Math.sin(theta) * 1.50
+    );
+    chip.rotation.set(i, i * 1.3, i * 0.7);
+    body.add(chip);
+  }
 
-  for (const s of [-0.54, 0.54]) {
-    const eye = new THREE.Mesh(geoHiSphere, eyeWhiteMat);
-    eye.scale.set(0.34, 0.37, 0.28);
-    eye.position.set(s, 2.56, 1.08);
-    body.add(eye);
+  const eyeWhite = new THREE.MeshPhysicalMaterial({ color: 0xfffef8, roughness: 0.08, clearcoat: 1.0 });
+  const eyePupil = new THREE.MeshBasicMaterial({ color: 0x100805 });
+  const catchMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const browMat = new THREE.MeshStandardMaterial({ color: 0x5c3014, roughness: 0.85 });
+  const pupils = [];
 
-    const p = new THREE.Mesh(geoMedSphere, pupilMat);
-    p.scale.set(0.145, 0.155, 0.12);
-    p.position.set(s * 0.94, 2.52, 1.31);
-    body.add(p);
+  for (const s of [-1, 1]) {
+    const ew = new THREE.Mesh(new THREE.SphereGeometry(0.38, 20, 16), eyeWhite);
+    ew.position.set(s * 0.52, 0.58, 1.24);
+    body.add(ew);
 
-    const brow = new THREE.Mesh(geoRBox, chipMat);
-    brow.scale.set(0.54, 0.14, 0.18);
-    brow.position.set(s, 2.95, 1.12);
-    brow.rotation.z = s * -0.22;
+    const ep = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 12), eyePupil);
+    ep.position.set(s * 0.52 + s * 0.05, 0.56, 1.57);
+    body.add(ep);
+    pupils.push(ep);
+
+    const c1 = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), catchMat);
+    c1.position.set(s * 0.52 + 0.08, 0.68, 1.62);
+    body.add(c1);
+
+    const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.44, 6, 10), browMat);
+    brow.position.set(s * 0.52, 1.02, 1.32);
+    brow.rotation.z = Math.PI / 2 - s * 0.34;
     body.add(brow);
   }
 
   const jaw = new THREE.Group();
-  jaw.position.set(0, 1.74, 1.05);
-  const mouthCav = new THREE.Mesh(geoRBox, chipMat);
-  mouthCav.scale.set(1.38, 0.44, 0.36);
-  jaw.add(mouthCav);
-  const toothMat = new THREE.MeshStandardMaterial({ color: 0xfff3d6, roughness: 0.35 });
-  for (let i = -2; i <= 2; i++) {
-    const tooth = new THREE.Mesh(geoCone, toothMat);
-    tooth.scale.set(0.11, 0.22, 0.11);
-    tooth.position.set(i * 0.25, -0.10, 0.17);
+  jaw.position.set(0, -0.30, 1.12);
+  const mouthCavity = new THREE.Mesh(
+    new THREE.SphereGeometry(0.68, 18, 12),
+    new THREE.MeshStandardMaterial({ color: 0x260808, roughness: 0.85 })
+  );
+  mouthCavity.scale.set(1.32, 0.62, 0.52);
+  jaw.add(mouthCavity);
+  const toothMat = new THREE.MeshStandardMaterial({ color: 0xf7e7c8, roughness: 0.55 });
+  for (let ti = -3; ti <= 3; ti++) {
+    const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.19, 6), toothMat);
+    tooth.position.set(ti * 0.19, 0.20, 0.26);
+    tooth.rotation.x = Math.PI;
     jaw.add(tooth);
   }
   body.add(jaw);
 
-  const makeBeastArm = (side) => {
-    const grp = new THREE.Group();
-    grp.position.set(side * 1.54, 1.88, 0.22);
-    const arm = new THREE.Mesh(geoCapsule, doughMat);
-    arm.scale.set(0.58, 0.72, 0.58);
-    arm.position.set(0, -0.52, 0.26);
-    arm.rotation.x = -0.55;
-    arm.castShadow = true;
-    grp.add(arm);
-    const paw = new THREE.Mesh(geoMedSphere, doughMat);
-    paw.scale.set(0.44, 0.38, 0.44);
-    paw.position.set(0, -0.98, 0.68);
-    grp.add(paw);
-    return grp;
-  };
-  const armL = makeBeastArm(-1);
-  const armR = makeBeastArm(1);
-  body.add(armL, armR);
+  const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 1.12, 10, 16), doughMat);
+  armL.position.set(-1.72, 0.05, 0.52);
+  armL.rotation.set(0.7, 0, 0.42);
+  armL.castShadow = true;
+  body.add(armL);
+
+  const armR = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 1.12, 10, 16), doughMat);
+  armR.position.set(1.72, 0.05, 0.52);
+  armR.rotation.set(0.7, 0, -0.42);
+  armR.castShadow = true;
+  body.add(armR);
 
   function updateAnim(t) {
-    body.position.y = Math.abs(Math.sin(t * 7.5)) * 0.28;
-    body.rotation.z = Math.sin(t * 3.75) * 0.08;
-    jaw.rotation.x = 0.18 + Math.abs(Math.sin(t * 13)) * 0.36;
-    armL.rotation.x = Math.sin(t * 7.5) * 0.58;
-    armR.rotation.x = -Math.sin(t * 7.5) * 0.58;
+    body.position.y = 1.78 + Math.abs(Math.sin(t * 6.5)) * 0.34;
+    body.rotation.z = Math.sin(t * 6.5) * 0.09;
+    jaw.rotation.x = 0.08 + Math.abs(Math.sin(t * 10.5)) * 0.38;
+    armL.rotation.x = 0.72 + Math.sin(t * 8.5) * 0.46;
+    armR.rotation.x = 0.72 - Math.sin(t * 8.5) * 0.46;
+    pupils[0].position.x = -0.50 + Math.sin(t * 5) * 0.08;
+    pupils[1].position.x = 0.50 + Math.cos(t * 5.6) * 0.08;
   }
 
   return { root, updateAnim };
 }
 
+/**
+ * REAL RIGGED HUMANOID MOTHER (Michelle.glb from Three.js / Mixamo)!
+ * Poses her actual 65-bone skeleton into a warm kneeling welcome and tender embrace.
+ * Zero cone-and-sphere geometry, zero yellow torus halo!
+ */
 export function createMother() {
   const root = new THREE.Group();
-  const skinMat = makeSkinMat(0xf1c29b);
-  const plushPBR = getPolyHavenPBR('plush', 2, 2);
-  const dressMat = new THREE.MeshPhysicalMaterial({
-    color: 0xff758f,
-    normalMap: plushPBR.normalMap,
-    normalScale: new THREE.Vector2(0.3, 0.3),
-    roughness: 0.62,
-    sheen: 0.85,
-    sheenColor: new THREE.Color(0xffccd5)
-  });
-  const hairMat = new THREE.MeshPhysicalMaterial({ color: 0x2d1b12, roughness: 0.45, sheen: 0.55 });
+  root.name = 'mother';
 
-  root.add(makeContactShadow(1.0));
+  const contactShadow = makeContactShadow(1.45);
+  root.add(contactShadow);
 
-  const dress = new THREE.Mesh(geoCone, dressMat);
-  dress.scale.set(0.72, 1.38, 0.58);
-  dress.position.set(0, 0.72, 0);
-  dress.castShadow = true;
-  root.add(dress);
+  const holder = new THREE.Group();
+  root.add(holder);
 
-  const head = new THREE.Mesh(geoHiSphere, skinMat);
-  head.scale.set(0.30, 0.34, 0.30);
-  head.position.set(0, 1.68, 0);
-  head.castShadow = true;
-  root.add(head);
+  const bones = {};
+  const restRot = {};
+  let rigLoaded = false;
+  let modelRef = null;
+  let baseModelY = 0;
 
-  const eyeMat = new THREE.MeshPhysicalMaterial({ color: 0x26150c, roughness: 0.1, clearcoat: 1.0 });
-  for (const s of [-0.10, 0.10]) {
-    const e = new THREE.Mesh(geoMedSphere, eyeMat);
-    e.scale.set(0.035, 0.04, 0.025);
-    e.position.set(s, 1.71, 0.27);
-    root.add(e);
-  }
-  const smile = new THREE.Mesh(geoTorus, new THREE.MeshStandardMaterial({ color: 0xd94862, roughness: 0.4 }));
-  smile.scale.set(0.065, 0.045, 0.02);
-  smile.position.set(0, 1.59, 0.28);
-  root.add(smile);
+  function attachMotherGLB() {
+    const cloned = cloneSkinnedModel('mother');
+    if (!cloned) return;
+    holder.clear();
+    const model = cloned.scene;
 
-  const hair = new THREE.Mesh(geoHiSphere, hairMat);
-  hair.scale.set(0.33, 0.34, 0.33);
-  hair.position.set(0, 1.73, -0.05);
-  root.add(hair);
-  const bun = new THREE.Mesh(geoMedSphere, hairMat);
-  bun.scale.set(0.17, 0.17, 0.17);
-  bun.position.set(0, 1.90, -0.26);
-  root.add(bun);
+    // Apply TPose clip frame 0 if present so bones start in clean upright T-pose
+    const tpose = cloned.animations.find((a) => /tpose/i.test(a.name));
+    if (tpose) {
+      const mixer = new THREE.AnimationMixer(model);
+      const act = mixer.clipAction(tpose);
+      act.play();
+      mixer.update(0.01);
+      mixer.stopAllAction();
+    }
 
-  const armL = new THREE.Group();
-  armL.position.set(-0.36, 1.32, 0.08);
-  const armR = new THREE.Group();
-  armR.position.set(0.36, 1.32, 0.08);
-  for (const [grp, s] of [[armL, -1], [armR, 1]]) {
-    const a = new THREE.Mesh(geoCapsule, skinMat);
-    a.scale.set(0.15, 0.38, 0.15);
-    a.rotation.z = s * 0.92;
-    a.rotation.x = 0.52;
-    a.position.set(s * 0.26, -0.10, 0.24);
-    a.castShadow = true;
-    grp.add(a);
-    root.add(grp);
+    model.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(model);
+    const h = box.max.y - box.min.y;
+    const scale = h > 0.01 ? 2.85 / h : 1.6;
+    model.scale.setScalar(scale);
+    baseModelY = -box.min.y * scale;
+    model.position.set(0, baseModelY, 0);
+    // Face toward approaching baby (-Z)
+    model.rotation.y = Math.PI;
+
+    model.traverse((obj) => {
+      if (obj.isBone) {
+        const short = obj.name.replace(/^mixamorig:?/i, '');
+        bones[short] = obj;
+        restRot[short] = obj.rotation.clone();
+      }
+      if (obj.isMesh && obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if ('envMapIntensity' in m) m.envMapIntensity = 1.25;
+          m.needsUpdate = true;
+        }
+      }
+    });
+
+    modelRef = model;
+    holder.add(model);
+    rigLoaded = true;
   }
 
-  const halo = new THREE.Mesh(geoTorus, new THREE.MeshStandardMaterial({
-    color: 0xffd166,
-    emissive: 0xff9f1c,
-    emissiveIntensity: 1.9
-  }));
-  halo.scale.set(0.56, 0.56, 0.20);
-  halo.position.set(0, 2.38, 0);
-  root.add(halo);
+  attachMotherGLB();
+  if (!rigLoaded) {
+    loadModel('mother').then(attachMotherGLB);
+  }
 
-  root.rotation.y = Math.PI;
+  function addRot(name, dx, dy, dz) {
+    const b = bones[name];
+    const r = restRot[name];
+    if (!b || !r) return;
+    b.rotation.set(r.x + dx, r.y + dy, r.z + dz);
+  }
 
   function updateAnim(t, hugging = false) {
-    halo.rotation.y = t * 1.5;
-    halo.position.y = 2.38 + Math.sin(t * 3) * 0.08;
+    if (!rigLoaded || !modelRef) return;
+
+    const sway = Math.sin(t * 2.2) * 0.04;
+    // Keep feet planted cleanly on the rug; slight gentle crouch via spine lean
+    modelRef.position.y = baseModelY - (hugging ? 0.18 : 0.0);
+
+    // Gentle forward lean toward the baby
+    addRot('Spine', hugging ? 0.36 : 0.16, 0, sway);
+    addRot('Spine1', hugging ? 0.24 : 0.10, 0, sway * 0.5);
+    addRot('Neck', hugging ? 0.18 : 0.10, 0, 0);
+    addRot('Head', hugging ? 0.22 : 0.12, Math.sin(t * 1.6) * 0.08, sway);
+
+    // Slight knee bend when hugging
+    addRot('LeftUpLeg', hugging ? -0.35 : -0.06, 0, 0);
+    addRot('LeftLeg', hugging ? 0.58 : 0.12, 0, 0);
+    addRot('RightUpLeg', hugging ? -0.35 : -0.06, 0, 0);
+    addRot('RightLeg', hugging ? 0.58 : 0.12, 0, 0);
+
+    // Natural arms lowered from T-pose into warm open welcome / embrace
     if (hugging) {
-      armL.rotation.y = -0.68;
-      armR.rotation.y = 0.68;
+      addRot('LeftArm', 0.85, 0.25, 0.82);
+      addRot('LeftForeArm', 0.15, 0.0, 0.72);
+      addRot('RightArm', 0.85, -0.25, -0.82);
+      addRot('RightForeArm', 0.15, 0.0, -0.72);
     } else {
-      armL.rotation.y = Math.sin(t * 3) * 0.15;
-      armR.rotation.y = -Math.sin(t * 3) * 0.15;
+      addRot('LeftArm', 0.45 + Math.sin(t * 2.4) * 0.08, 0.1, 0.75);
+      addRot('LeftForeArm', 0.1, 0, 0.35);
+      addRot('RightArm', 0.45 + Math.sin(t * 2.4) * 0.08, -0.1, -0.75);
+      addRot('RightForeArm', 0.1, 0, -0.35);
     }
   }
 

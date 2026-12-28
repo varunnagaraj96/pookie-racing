@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LANE_X, TIERS, ROOMS, RIVALS, ECONOMY } from './config.js';
 import { SWITCHES, URL_FLAGS, setLevel, onSwitchesChange, createRng } from './switches.js';
 import { loadPolyHavenHDRI } from './textures.js';
+import { preloadAllModels } from './models.js';
 import { createBaby, createCrumbleBeast, createMother } from './characters.js';
 import { buildRoomWorld } from './world.js';
 import { ParticlePool } from './particles.js';
@@ -59,18 +60,18 @@ export function startPookieRacing() {
   sunLight.shadow.mapSize.set(shadowSize, shadowSize);
   sunLight.shadow.camera.near = 1;
   sunLight.shadow.camera.far = 75;
-  sunLight.shadow.camera.left = -16;
-  sunLight.shadow.camera.right = 16;
-  sunLight.shadow.camera.top = 24;
-  sunLight.shadow.camera.bottom = -16;
+  sunLight.shadow.camera.left = -24;
+  sunLight.shadow.camera.right = 24;
+  sunLight.shadow.camera.top = 30;
+  sunLight.shadow.camera.bottom = -20;
   sunLight.shadow.bias = -0.0004;
   sunLight.shadow.radius = 4;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  const hemiLight = new THREE.HemisphereLight(0xe6f2ff, 0xe8c49e, 0.85);
+  const hemiLight = new THREE.HemisphereLight(0xfff4e4, 0x8a6a50, 0.68);
   scene.add(hemiLight);
-  const bounceLight = new THREE.DirectionalLight(0xfff1dc, 0.95);
+  const bounceLight = new THREE.DirectionalLight(0xb8d4ff, 0.34);
   bounceLight.position.set(16, 12, -10);
   scene.add(bounceLight);
 
@@ -78,6 +79,7 @@ export function startPookieRacing() {
   const post = createPostPipeline(renderer, scene, camera);
 
   // Persistent save state
+  const modelsPromise = preloadAllModels();
   const save = loadSave();
 
   // Characters
@@ -149,14 +151,14 @@ export function startPookieRacing() {
     scene.background = new THREE.Color(room.fogColor);
     scene.fog = new THREE.FogExp2(room.fogColor, room.fogDensity);
     sunLight.color.setHex(room.sunColor);
-    sunLight.intensity = room.sunIntensity;
+    sunLight.intensity = room.id === 3 ? 2.85 : 2.75;
 
     const hdriKind = room.id === 3 ? 'outdoor' : 'interior';
     loadPolyHavenHDRI(renderer, hdriKind).then((envTex) => {
       if (!envTex) return;
       currentEnvMap = envTex;
       scene.environment = SWITCHES.sky ? currentEnvMap : null;
-      scene.environmentIntensity = room.id === 3 ? 1.05 : 0.85;
+      scene.environmentIntensity = room.id === 3 ? 0.95 : 0.78;
     });
   }
 
@@ -690,12 +692,12 @@ export function startPookieRacing() {
       // Position player right into Mother's warm hug on the sunlit rug!
       player.x = 0;
       player.y = 0;
-      player.z = currentWorld.finishZ + 5.1;
+      player.z = currentWorld.finishZ + 5.35;
       player.crying = false;
       playerChar.setTierVisual(0, false);
       playerChar.root.position.set(0, 0, player.z);
 
-      particles.burst(0, 1.8, currentWorld.finishZ + 5.5, [0xff758f, 0xffca3a, 0x38d39f, 0x56b4ff, 0xffffff], 70, 6.5, 1.9, 1.3, 4.5);
+      particles.burstConfetti(0, 2.5, currentWorld.finishZ + 5.6, 130);
 
       ui.showFinish({
         place: finishPlace,
@@ -780,24 +782,24 @@ export function startPookieRacing() {
 
     // Keep shadow frustum locked smoothly around player
     const focusZ = mode === 'hug' ? currentWorld.finishZ + 5.5 : player.z;
-    sunLight.position.set(-14, 20, focusZ + 10);
+    sunLight.position.set(-22, 24, focusZ + 12);
     sunLight.target.position.set(0, 0, focusZ + 6);
 
     // Camera choreography
     if (mode === 'menu') {
-      const orbitA = Math.sin(animTime * 0.35) * 0.45;
-      camera.position.set(Math.sin(orbitA) * 5.2, 2.35, 5.4);
-      camera.lookAt(0, 0.85, -1.2);
+      const orbitA = Math.sin(animTime * 0.35) * 0.35;
+      camera.position.set(Math.sin(orbitA) * 4.2, 1.75, 5.6);
+      camera.lookAt(0, 1.05, -2.5);
       camera.fov += (50 - camera.fov) * 0.08;
       camera.updateProjectionMatrix();
     } else if (mode === 'hug') {
-      const a = 0.95 + Math.sin(animTime * 0.6) * 0.45;
-      const cz = currentWorld.finishZ + 5.5;
-      camera.position.set(Math.sin(a) * 4.4, 2.0, cz - Math.cos(a) * 4.0);
-      camera.lookAt(0, 1.05, cz);
+      const a = 0.62 + Math.sin(animTime * 0.4) * 0.22;
+      const cz = currentWorld.finishZ + 5.65;
+      camera.position.set(Math.sin(a) * 4.2, 1.85, cz - Math.cos(a) * 4.2);
+      camera.lookAt(0, 1.35, cz);
       // Continuous celebration sparkles
-      if (Math.random() < rawDt * 18) {
-        particles.spawn((Math.random() - 0.5) * 3.5, 2.8, cz + (Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 1.2, 0.5, (Math.random() - 0.5) * 1.2, [0xff758f, 0xffca3a, 0x38d39f][Math.floor(Math.random() * 3)], 1.4, 1.0, 2.5);
+      if (Math.random() < rawDt * 4) {
+        particles.burstConfetti(0, 3.2, cz, 8);
       }
     } else {
       // Dynamic chase camera with speed FOV kick & subtle bonk shake
@@ -816,12 +818,12 @@ export function startPookieRacing() {
       } else {
         // Cinematic low dynamic chase camera!
         const targetCamX = player.x * 0.62 + sx;
-        const targetCamY = 2.55 + player.y * 0.32 + sy;
-        const targetCamZ = player.z - 5.15;
+        const targetCamY = 1.68 + player.y * 0.32 + sy;
+        const targetCamZ = player.z - 4.35;
         camera.position.x += (targetCamX - camera.position.x) * Math.min(1, rawDt * 8);
         camera.position.y += (targetCamY - camera.position.y) * Math.min(1, rawDt * 8);
         camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, rawDt * 11);
-        camera.lookAt(player.x * 0.38, 1.12 + player.y * 0.22, player.z + 8.5);
+        camera.lookAt(player.x * 0.38, 1.36 + player.y * 0.22, player.z + 10.5);
       }
 
       const targetFov = 56 + Math.max(0, (player.speed - 5) * 0.95) + (player.turboTimer > 0 ? 11 : 0);
@@ -849,8 +851,8 @@ export function startPookieRacing() {
       mode = 'racing';
       raceTime = 0;
       ui.showRaceHUD(ROOMS[id]);
-      camera.position.set(0, 2.55, -5.15);
-      camera.lookAt(0, 1.12, 8.5);
+      camera.position.set(0, 1.68, -4.35);
+      camera.lookAt(0, 1.36, 10.5);
     },
     setTier: (t, turbo = false) => {
       player.tier = Math.max(0, Math.min(5, t));
@@ -878,7 +880,9 @@ export function startPookieRacing() {
       camera.position.set(player.x + 2.6, 2.15, player.z + 4.9);
       camera.lookAt(player.x * 0.4, 1.18, player.z - 2.3);
     },
+    waitForAssets: () => modelsPromise,
     triggerHug: () => {
+      if (raceTime < 1.0) raceTime = 36.4;
       player.z = currentWorld.finishZ + 0.5;
       stepRace(0.016);
     }

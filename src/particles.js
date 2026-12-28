@@ -1,23 +1,21 @@
 import * as THREE from 'three';
 import { SWITCHES } from './switches.js';
 
-// Formula-driven GPU-instanced particle pool (zero per-frame GC allocations)
 export class ParticlePool {
-  constructor(scene, maxCount = 1600) {
+  constructor(scene, maxCount = 1200, maxConfetti = 320) {
     this.maxCount = maxCount;
     this.cursor = 0;
 
-    const geo = new THREE.IcosahedronGeometry(0.11, 0);
-    const mat = new THREE.MeshBasicMaterial({
+    // 1. General crumbs / tears / sparks
+    const geo = new THREE.DodecahedronGeometry(0.075, 0);
+    const mat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      transparent: true,
-      opacity: 0.92
+      roughness: 0.45,
+      metalness: 0.1
     });
-
     this.mesh = new THREE.InstancedMesh(geo, mat, maxCount);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
-    scene.add(this.mesh);
 
     this.px = new Float32Array(maxCount);
     this.py = new Float32Array(maxCount);
@@ -30,23 +28,53 @@ export class ParticlePool {
     this.size = new Float32Array(maxCount);
     this.grav = new Float32Array(maxCount);
 
+    // 2. Fluttering paper-strip confetti (thin rectangular ribbons, NOT blobby hexes!)
+    this.maxConfetti = maxConfetti;
+    this.cCursor = 0;
+    const cGeo = new THREE.PlaneGeometry(0.18, 0.065);
+    const cMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.35,
+      metalness: 0.15,
+      side: THREE.DoubleSide
+    });
+    this.confettiMesh = new THREE.InstancedMesh(cGeo, cMat, maxConfetti);
+    this.confettiMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.confettiMesh.frustumCulled = false;
+
+    this.cpx = new Float32Array(maxConfetti);
+    this.cpy = new Float32Array(maxConfetti);
+    this.cpz = new Float32Array(maxConfetti);
+    this.cvx = new Float32Array(maxConfetti);
+    this.cvy = new Float32Array(maxConfetti);
+    this.cvz = new Float32Array(maxConfetti);
+    this.cage = new Float32Array(maxConfetti);
+    this.clife = new Float32Array(maxConfetti);
+    this.cphase = new Float32Array(maxConfetti);
+    this.cspin = new Float32Array(maxConfetti);
+
     this._dummy = new THREE.Object3D();
     this._color = new THREE.Color();
 
-    // Initialize all hidden
+    this._dummy.scale.set(0, 0, 0);
+    this._dummy.updateMatrix();
     for (let i = 0; i < maxCount; i++) {
       this.age[i] = 999;
-      this.life[i] = 1;
-      this._dummy.scale.set(0, 0, 0);
-      this._dummy.updateMatrix();
       this.mesh.setMatrixAt(i, this._dummy.matrix);
       this.mesh.setColorAt(i, this._color.setHex(0xffffff));
     }
+    for (let i = 0; i < maxConfetti; i++) {
+      this.cage[i] = 999;
+      this.confettiMesh.setMatrixAt(i, this._dummy.matrix);
+      this.confettiMesh.setColorAt(i, this._color.setHex(0xffffff));
+    }
     this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.confettiMesh.instanceMatrix.needsUpdate = true;
+    scene.add(this.mesh);
+    scene.add(this.confettiMesh);
   }
 
-  spawn(x, y, z, vx, vy, vz, colorHex, life = 0.7, size = 1.0, grav = 9.0) {
+  spawn(x, y, z, vx, vy, vz, colorHex = 0xffd166, life = 0.7, size = 1.0, grav = 9.0) {
     if (!SWITCHES.particles) return;
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.maxCount;
@@ -87,8 +115,33 @@ export class ParticlePool {
     }
   }
 
+  burstConfetti(x, y, z, count = 110) {
+    if (!SWITCHES.particles) return;
+    const palette = [0xff6b8b, 0xffd166, 0x4cc9f0, 0x52d69a, 0xc77dff, 0xffffff, 0xff9f1c];
+    for (let n = 0; n < count; n++) {
+      const i = this.cCursor;
+      this.cCursor = (this.cCursor + 1) % this.maxConfetti;
+      const a = Math.random() * Math.PI * 2;
+      const spd = 1.6 + Math.random() * 3.8;
+      this.cpx[i] = x + (Math.random() - 0.5) * 2.2;
+      this.cpy[i] = y + Math.random() * 1.4;
+      this.cpz[i] = z + (Math.random() - 0.5) * 1.8;
+      this.cvx[i] = Math.cos(a) * spd;
+      this.cvy[i] = 2.4 + Math.random() * 3.8;
+      this.cvz[i] = Math.sin(a) * spd;
+      this.cage[i] = 0;
+      this.clife[i] = 2.8 + Math.random() * 2.0;
+      this.cphase[i] = Math.random() * Math.PI * 2;
+      this.cspin[i] = 4.5 + Math.random() * 6.5;
+      this._color.setHex(palette[n % palette.length]);
+      this.confettiMesh.setColorAt(i, this._color);
+    }
+    if (this.confettiMesh.instanceColor) this.confettiMesh.instanceColor.needsUpdate = true;
+  }
+
   update(dt) {
     this.mesh.visible = SWITCHES.particles;
+    this.confettiMesh.visible = SWITCHES.particles;
     if (!SWITCHES.particles) return;
 
     const d = this._dummy;
@@ -105,8 +158,8 @@ export class ParticlePool {
       this.px[i] += this.vx[i] * dt;
       this.py[i] += this.vy[i] * dt;
       this.pz[i] += this.vz[i] * dt;
-      if (this.py[i] < 0.06) {
-        this.py[i] = 0.06;
+      if (this.py[i] < 0.05) {
+        this.py[i] = 0.05;
         this.vy[i] *= -0.35;
       }
       const p = 1 - this.age[i] / this.life[i];
@@ -118,5 +171,39 @@ export class ParticlePool {
       this.mesh.setMatrixAt(i, d.matrix);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
+
+    // Update fluttering paper-strip confetti
+    for (let i = 0; i < this.maxConfetti; i++) {
+      if (this.cage[i] >= this.clife[i]) continue;
+      this.cage[i] += dt;
+      if (this.cage[i] >= this.clife[i]) {
+        d.scale.set(0, 0, 0);
+        d.updateMatrix();
+        this.confettiMesh.setMatrixAt(i, d.matrix);
+        continue;
+      }
+      // Air drag + gentle flutter sway
+      const t = this.cage[i];
+      const ph = this.cphase[i];
+      this.cvx[i] *= Math.max(0, 1 - dt * 1.4);
+      this.cvz[i] *= Math.max(0, 1 - dt * 1.4);
+      this.cvy[i] = Math.max(-1.6, this.cvy[i] - 3.6 * dt);
+      this.cpx[i] += (this.cvx[i] + Math.sin(t * 4.5 + ph) * 0.75) * dt;
+      this.cpy[i] += this.cvy[i] * dt;
+      this.cpz[i] += (this.cvz[i] + Math.cos(t * 3.8 + ph) * 0.55) * dt;
+      if (this.cpy[i] < 0.04) {
+        this.cpy[i] = 0.04;
+        this.cvy[i] = 0;
+        this.cvx[i] *= 0.6;
+        this.cvz[i] *= 0.6;
+      }
+      const fade = Math.min(1, (this.clife[i] - t) * 2.0);
+      d.position.set(this.cpx[i], this.cpy[i], this.cpz[i]);
+      d.rotation.set(t * this.cspin[i] + ph, t * this.cspin[i] * 0.7, Math.sin(t * 5 + ph) * 1.2);
+      d.scale.set(fade, fade, fade);
+      d.updateMatrix();
+      this.confettiMesh.setMatrixAt(i, d.matrix);
+    }
+    this.confettiMesh.instanceMatrix.needsUpdate = true;
   }
 }
