@@ -878,3 +878,83 @@ export function makeHoneyOakTexture(length = 420) {
   canvasCache.set(key, tex);
   return tex;
 }
+
+// ==================== V4.1 SUNLIGHT FLOOR POOLS & COZY SIDE RUGS ====================
+
+let _winPoolTex = null;
+export function makeWindowLightPoolTexture() {
+  if (_winPoolTex) return _winPoolTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Soft warm sunlit glow pool
+  const g = ctx.createRadialGradient(128, 128, 14, 128, 128, 122);
+  g.addColorStop(0.0, 'rgba(255, 244, 206, 0.92)');
+  g.addColorStop(0.55, 'rgba(255, 236, 185, 0.52)');
+  g.addColorStop(0.85, 'rgba(255, 224, 160, 0.14)');
+  g.addColorStop(1.0, 'rgba(255, 224, 160, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle soft windowpane mullion shadow bars
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+  ctx.fillRect(121, 18, 14, 220);
+  ctx.fillRect(18, 121, 220, 14);
+  ctx.globalCompositeOperation = 'source-over';
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _winPoolTex = tex;
+  return tex;
+}
+
+const _sideRugCache = new Map();
+export function makeSideRugTexture(kind = 0) {
+  const key = kind % 4;
+  if (_sideRugCache.has(key)) return _sideRugCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+
+  const palettes = [
+    { bg: '#fae5d8', stripe: '#f2a4b0', accent: '#ffd166', border: '#e89588' },
+    { bg: '#e4f2ec', stripe: '#8ecae6', accent: '#ffd166', border: '#7eb8a8' },
+    { bg: '#f6eadb', stripe: '#e5a47a', accent: '#95d5b2', border: '#c98e68' },
+    { bg: '#f9e4f2', stripe: '#c9a0ff', accent: '#ff9ebb', border: '#d48ac0' }
+  ];
+  const p = palettes[key];
+  ctx.fillStyle = p.bg;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Woven horizontal texture lines
+  ctx.fillStyle = 'rgba(120, 85, 60, 0.06)';
+  for (let y = 0; y < 256; y += 4) ctx.fillRect(0, y, 256, 2);
+
+  // Pastel decorative stripes
+  ctx.fillStyle = p.stripe;
+  ctx.fillRect(14, 34, 228, 18);
+  ctx.fillRect(14, 204, 228, 18);
+
+  // Cute center polka / star motifs
+  ctx.fillStyle = p.accent;
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.arc(46 + i * 54, 128, 12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Soft stitched border
+  ctx.strokeStyle = p.border;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 236, 236);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _sideRugCache.set(key, tex);
+  return tex;
+}

@@ -115,7 +115,7 @@ const CinemaGradeShader = {
 
       // 5. Filmic ACES grade + Pixar warm-sunlight / cool-shadow split-tone
       if (uGradeOn > 0.5) {
-        col = acesFilm(col * 1.04);
+        col = acesFilm(col * 0.96);
 
         // Warm golden highlights & subtle cool shadow depth (rich contrast, no washout!)
         float lum = luma(col);
@@ -175,14 +175,14 @@ export function createPostPipeline(renderer, scene, camera) {
     gradePass.uniforms.uResolution.value.set(w * dpr * currentScale, h * dpr * currentScale);
   }
 
-  function render(dt, { speedFactor = 0, turboFactor = 0, dofFactor = 0, time = 0 } = {}) {
+  function render(dt, { speedFactor = 0, turboFactor = 0, dofFactor = 0, hugMode = false, time = 0 } = {}) {
     if (dt > 0.001) {
       const inst = Math.min(120, 1 / dt);
       fpsSmooth = fpsSmooth * 0.92 + inst * 0.08;
     }
 
     bloomPass.enabled = Boolean(SWITCHES.bloom);
-    bloomPass.strength = SWITCHES.bloom ? 0.26 : 0;
+    bloomPass.strength = SWITCHES.bloom ? (hugMode ? 0.09 : 0.20) : 0;
 
     gradePass.uniforms.uAOStrength.value = SWITCHES.ao ? 0.34 : 0.0;
     gradePass.uniforms.uMotionBlur.value = SWITCHES.motionBlur ? Math.min(1.0, speedFactor) : 0.0;
@@ -192,7 +192,7 @@ export function createPostPipeline(renderer, scene, camera) {
     gradePass.uniforms.uTime.value = time;
 
     renderer.toneMapping = SWITCHES.grade ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
-    renderer.toneMappingExposure = SWITCHES.grade ? 0.96 : 1.0;
+    renderer.toneMappingExposure = SWITCHES.grade ? (hugMode ? 0.88 : 0.94) : 1.0;
 
     if (SWITCHES.bloom || SWITCHES.ao || SWITCHES.motionBlur || SWITCHES.grade) {
       composer.render();

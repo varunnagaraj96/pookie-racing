@@ -115,20 +115,32 @@ export class ParticlePool {
     }
   }
 
-  burstConfetti(x, y, z, count = 110) {
+  burstConfetti(x, y, z, count = 110, sideFrame = false) {
     if (!SWITCHES.particles) return;
     const palette = [0xff6b8b, 0xffd166, 0x4cc9f0, 0x52d69a, 0xc77dff, 0xffffff, 0xff9f1c];
     for (let n = 0; n < count; n++) {
       const i = this.cCursor;
       this.cCursor = (this.cCursor + 1) % this.maxConfetti;
       const a = Math.random() * Math.PI * 2;
-      const spd = 1.6 + Math.random() * 3.8;
-      this.cpx[i] = x + (Math.random() - 0.5) * 2.2;
-      this.cpy[i] = y + Math.random() * 1.4;
-      this.cpz[i] = z + (Math.random() - 0.5) * 1.8;
-      this.cvx[i] = Math.cos(a) * spd;
-      this.cvy[i] = 2.4 + Math.random() * 3.8;
-      this.cvz[i] = Math.sin(a) * spd;
+      const spd = sideFrame ? (1.2 + Math.random() * 2.2) : (1.6 + Math.random() * 3.8);
+      if (sideFrame) {
+        // Keep confetti framing the left/right/upper edges and OFF Mom & Baby's faces!
+        const side = (n % 2 === 0 ? -1 : 1);
+        const topBias = (n % 3 === 0);
+        this.cpx[i] = topBias ? x + (Math.random() - 0.5) * 3.6 : x + side * (1.25 + Math.random() * 1.65);
+        this.cpy[i] = topBias ? y + 0.55 + Math.random() * 0.9 : y - 0.1 + Math.random() * 1.2;
+        this.cpz[i] = z + 0.35 + (Math.random() - 0.5) * 1.6;
+        this.cvx[i] = side * (0.4 + Math.random() * 1.4);
+        this.cvy[i] = 1.4 + Math.random() * 2.2;
+        this.cvz[i] = (Math.random() - 0.3) * 1.2;
+      } else {
+        this.cpx[i] = x + (Math.random() - 0.5) * 2.2;
+        this.cpy[i] = y + Math.random() * 1.4;
+        this.cpz[i] = z + (Math.random() - 0.5) * 1.8;
+        this.cvx[i] = Math.cos(a) * spd;
+        this.cvy[i] = 2.4 + Math.random() * 3.8;
+        this.cvz[i] = Math.sin(a) * spd;
+      }
       this.cage[i] = 0;
       this.clife[i] = 2.8 + Math.random() * 2.0;
       this.cphase[i] = Math.random() * Math.PI * 2;

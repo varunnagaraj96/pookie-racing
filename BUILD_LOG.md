@@ -272,3 +272,32 @@ After reviewing v2 honestly at ~5/10 (corridor feel, flat lighting, box/blob toy
 - **Poly Haven** (CC0 1.0 Public Domain): HDRIs (`interior.hdr`, `outdoor.hdr`), PBR textures (wood/kitchen/terrazzo/patio/grass/rug/plush/wall/wallpaper), and 3D props (`Sofa_01`, `Rockingchair_01`, `potted_plant_01`, `carved_wooden_elephant`, `food_apple_01`, `WetFloorSign_01`, `garden_gnome`, `book_encyclopedia_set_01`).
 - **Khronos glTF Sample Assets** (CC0 / CC-BY 4.0): `Duck.glb`, `ToyCar.glb`.
 - **Original v4 Procedural Assets** (MIT / Project-owned): All sculpted baby meshes, Mother rig, Crumble Beast, custom room furniture (cribs, kitchen cabinets, toy shelves, trees, bunting, pleated curtains), and canvas PBR textures.
+
+
+---
+
+## v4.1 — Final 9/10 Visual & Character Polish (2026-12-28)
+
+### Key Improvements
+1. **Mother's Hug Reframe & Portrait Lighting (`src/game.js`, `src/characters.js`, `src/world.js`, `src/fx.js`, `src/particles.js`)**:
+   - Reframed the Mother's Hug finale to a warm front-3/4 close-up portrait (`fov: 40`, side-by-side cheek-to-cheek positioning) so both Mom's smiling face and Pookie's joyful face are 100% visible above the finish card with zero interpenetration.
+   - Upgraded Mother's sculpted model: tilted crown hair cap backward cleanly + added back-of-head volume, sweeping forehead bangs, fuller wavy side locks, coral satin bun ribbon, larger glossy eyes (`0.84`), sculpted hands with thumbs & fingers, and richer dusty-coral dress (`#e28374`) + oatmeal cardigan (`#f2dfc9`) so she separates cleanly from the sunlit walls.
+   - Eliminated white washout by lowering the duplicate fill directional light in `world.js` (`0.42`), using a balanced warm portrait front face-fill (`hugKey: 2.6`) + golden back-rim light (`hugRim: 2.4`), richer blush-cream finish rug (`#f0dac8`), and `hugMode` post-processing (`bloom: 0.09`, `exposure: 0.88`).
+   - Added `sideFrame` confetti spawning in `src/particles.js` so celebratory ribbons frame the edges without covering faces.
+   - Optimized hug-scene performance by skipping off-screen rival/beast animation updates and corridor dust motes during `mode === 'hug'`, lifting headless hug FPS from 24 FPS to **60 FPS**.
+2. **Baby Anatomy: Soft Neck, Romper Sleeves & Skin-Tone Hands with Fingers (`src/characters.js`)**:
+   - Added a soft rounded toddler neck bridging the collar smoothly into the head (reducing the bobblehead step) and refined the front bib proportions.
+   - Rebuilt `makeArm` with proper puffy romper sleeves matching each baby's onesie, knit cuffs, chubby skin-tone forearms, and sculpted little hands (flattened palm, angled thumb, and 4 rounded tiny fingers using shared geometries).
+   - Fixed arm outward-rotation signs so menu babies wave high and rest naturally to the sides (never tucked over the white bib), crawling babies reach palms cleanly toward the floor, and crying babies lift expressive little hands near their cheeks.
+3. **Lived-In Race Environments & Backyard Sky Fix (`src/world.js`, `src/textures.js`)**:
+   - Added contrasting room-toned skirting boards with floor-wall AO shadow strips, baby-eye-height framed storybook wall art along both walls, warm golden window sunlight pools (`makeWindowLightPoolTexture`) on the floor, cozy woven side rugs (`makeSideRugTexture`) beside the lanes, grounded contact/AO shadows under every furniture piece, and instanced pastel toy balls & floor cushions beside the lanes (stripped automatically on Low quality for phone performance).
+   - Fixed Backyard (`room.id === 3`) sky washout by adding a crisp sunlit pastel-blue gradient sky dome inside `camera.far` (`radius: 185`).
+
+### Verification
+- Captured 7 headless verification screenshots in `/workspace/pookie-racing-shots/v4.1/` (0 console errors, 0 page errors, 60 FPS across all 6 desktop shots).
+- Passed full desktop + mobile (`?reel=1`) E2E gameplay verification (`scripts/e2e-v4.mjs`: Start Race, steering, jumping, Crying + Warm Milk recovery, Tier 5 Turbo, Mother's Hug finale, Replay, mobile Backyard touch controls — 0 console/page errors).
+
+### Asset Licenses (Unchanged + Original v4.1 Additions)
+- **Poly Haven** (CC0 1.0 Public Domain): HDRIs, PBR textures, and furniture props.
+- **Khronos glTF Sample Assets** (CC0 / CC-BY 4.0): `Duck.glb`, `ToyCar.glb`.
+- **Original v4.1 Procedural Assets** (MIT / Project-owned): Sculpted baby hand/arm/neck meshes, upgraded Mother hair/hand meshes, window sunlight floor pool & side-rug canvas textures, instanced balls/cushions, and Backyard sky dome.

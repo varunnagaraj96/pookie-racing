@@ -18,11 +18,38 @@ import {
   makeSheerCurtainTexture,
   makeNurseryArtTexture,
   makeWindowBackdropTexture,
-  makeHoneyOakTexture
+  makeHoneyOakTexture,
+  makeWindowLightPoolTexture,
+  makeSideRugTexture
 } from './textures.js';
 import { cloneModelScaled, loadModel } from './models.js';
 
+let _floorShadowGeo = null;
+let _floorShadowMat = null;
+function addFloorContactShadow(parent, x, z, rx = 1.6, rz = 1.6, opacity = 0.42) {
+  if (!_floorShadowGeo) {
+    _floorShadowGeo = new THREE.PlaneGeometry(1, 1);
+    _floorShadowGeo.rotateX(-Math.PI / 2);
+  }
+  if (!_floorShadowMat) {
+    _floorShadowMat = new THREE.MeshBasicMaterial({
+      map: makeContactShadowTexture(),
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false
+    });
+  }
+  const m = new THREE.Mesh(_floorShadowGeo, _floorShadowMat);
+  m.scale.set(rx * 2, 1, rz * 2);
+  m.position.set(x, 0.014, z);
+  parent.add(m);
+  return m;
+}
+
 function attachModel(parent, key, targetHeight, pos, rotY = 0, extraFn = null) {
+  // Ground every hero furniture prop with a soft contact/AO shadow!
+  const shR = Math.max(0.9, targetHeight * 0.46);
+  addFloorContactShadow(parent, pos[0], pos[2], shR, shR);
   const holder = new THREE.Group();
   holder.position.set(pos[0], pos[1], pos[2]);
   holder.rotation.y = rotY;
@@ -341,24 +368,47 @@ export function buildRoomWorld(scene, room, seed = 42) {
   const WALL_X = 10.6;
   const CEIL_H = 10.2;
 
-  // 1. Physical Sky
+  // 1. Physical Sky (plus crisp cheerful pastel-blue sky dome outdoors so Backyard never washes out white!)
   const sky = new Sky();
   sky.scale.setScalar(420);
   const skyUniforms = sky.material.uniforms;
-  skyUniforms.turbidity.value = isOutdoor ? 1.6 : 3.2;
-  skyUniforms.rayleigh.value = isOutdoor ? 2.35 : 0.95;
-  skyUniforms.mieCoefficient.value = 0.004;
+  skyUniforms.turbidity.value = isOutdoor ? 2.4 : 3.2;
+  skyUniforms.rayleigh.value = isOutdoor ? 1.35 : 0.95;
+  skyUniforms.mieCoefficient.value = isOutdoor ? 0.0018 : 0.004;
   skyUniforms.mieDirectionalG.value = 0.82;
   const sunVec = new THREE.Vector3();
-  const elev = isOutdoor ? 42 : room.id === 2 ? 22 : 34;
+  const elev = isOutdoor ? 28 : room.id === 2 ? 22 : 34;
   sunVec.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elev), THREE.MathUtils.degToRad(-46));
   skyUniforms.sunPosition.value.copy(sunVec);
-  group.add(sky);
+  if (!isOutdoor) group.add(sky);
 
-  // 2. Warm Sunlit Directional Light (kept for syncSwitches compatibility)
-  const sunLight = new THREE.DirectionalLight(room.sunColor, room.sunIntensity);
+  let outdoorSkyDome = null;
+  if (isOutdoor) {
+    const sc = document.createElement('canvas');
+    sc.width = 16;
+    sc.height = 256;
+    const sctx = sc.getContext('2d');
+    const sg = sctx.createLinearGradient(0, 0, 0, 256);
+    sg.addColorStop(0.0, '#3e9ef5');
+    sg.addColorStop(0.32, '#6ec0ff');
+    sg.addColorStop(0.55, '#b6e2ff');
+    sg.addColorStop(0.68, '#dff3ff');
+    sg.addColorStop(1.0, '#d8f0c8');
+    sctx.fillStyle = sg;
+    sctx.fillRect(0, 0, 16, 256);
+    const skyTex = new THREE.CanvasTexture(sc);
+    skyTex.colorSpace = THREE.SRGBColorSpace;
+    outdoorSkyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(185, 24, 16),
+      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
+    );
+    group.add(outdoorSkyDome);
+  }
+
+  // 2. Subtle Warm Fill Directional Light (primary shadow sunLight is in game.js; keep fill gentle to avoid white washout!)
+  const sunLight = new THREE.DirectionalLight(room.sunColor, 0.42);
   sunLight.position.set(-22, 26, 20);
-  sunLight.castShadow = false; // Primary shadow light is managed in game.js
+  sunLight.castShadow = false;
   group.add(sunLight);
 
   // 3. Bright Sun-Drenched PBR Floors (FirstCry / Johnson & Johnson warmth!)
@@ -366,7 +416,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
   const floorStyle = {
     oak: { color: 0xffe4c4, emissive: 0x52351b, emissiveIntensity: 0.30, roughness: 0.34, clearcoat: 0.28 },
     marble: { color: 0xffffff, emissive: 0x2a3038, emissiveIntensity: 0.18, roughness: 0.14, clearcoat: 0.85 },
-    terrazzo: { color: 0xfff8fc, emissive: 0x2a2028, emissiveIntensity: 0.18, roughness: 0.16, clearcoat: 0.82 },
+    terrazzo: { color: 0xffeef6, emissive: 0x2c1e28, emissiveIntensity: 0.10, roughness: 0.18, clearcoat: 0.78 },
     patio: { color: 0xfff5e6, emissive: 0x2c2418, emissiveIntensity: 0.16, roughness: 0.56, clearcoat: 0.08 }
   }[room.floorType] || { color: 0xffe4c4, emissive: 0x452d18, emissiveIntensity: 0.25, roughness: 0.38, clearcoat: 0.25 };
 
@@ -456,9 +506,24 @@ export function buildRoomWorld(scene, room, seed = 42) {
       rail.position.set(side * (WALL_X - 0.1), 2.78, (len + 40) / 2 - 20);
       group.add(rail);
 
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.48, len + 80), trimWoodMat);
-      base.position.set(side * (WALL_X - 0.1), 0.24, (len + 40) / 2 - 20);
+      const skirtingColors = [0xe4cfb6, 0xd2e2dc, 0xdec6aa, 0xe0ece0, 0xefcde2];
+      const skirtingMat = new THREE.MeshStandardMaterial({
+        color: skirtingColors[room.id] || 0xe4cfb6,
+        roughness: 0.44
+      });
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.56, len + 80), skirtingMat);
+      base.position.set(side * (WALL_X - 0.12), 0.28, (len + 40) / 2 - 20);
+      base.receiveShadow = true;
       group.add(base);
+
+      // Subtle floor-wall AO contact shadow strip grounding every wall!
+      const wallAO = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.65, len + 80),
+        new THREE.MeshBasicMaterial({ color: 0x3b2a1e, transparent: true, opacity: 0.16, depthWrite: false })
+      );
+      wallAO.rotation.x = -Math.PI / 2;
+      wallAO.position.set(side * (WALL_X - 0.52), 0.011, (len + 40) / 2 - 20);
+      group.add(wallAO);
 
       const crown = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.32, len + 80), trimWoodMat);
       crown.position.set(side * (WALL_X - 0.16), CEIL_H - 0.16, (len + 40) / 2 - 20);
@@ -607,6 +672,51 @@ export function buildRoomWorld(scene, room, seed = 42) {
       canvasMesh.position.z = 0.07;
       artGrp.add(frame, canvasMesh);
       group.add(artGrp);
+
+      // Warm pool of window sunlight cast onto the floor planks/tiles!
+      const poolMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(8.6, 6.4),
+        new THREE.MeshBasicMaterial({
+          map: makeWindowLightPoolTexture(),
+          transparent: true,
+          opacity: 0.42,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false
+        })
+      );
+      poolMesh.rotation.x = -Math.PI / 2;
+      poolMesh.position.set(-WALL_X + 5.8, 0.016, z + 1.5);
+      group.add(poolMesh);
+      volBeams.push(poolMesh);
+    }
+
+    // Baby-eye-height wall decor (y = 1.85) along BOTH walls + cozy patterned side rugs beside the lanes!
+    const lowFrameGeo = new RoundedBoxGeometry(1.45, 1.75, 0.10, 2, 0.03);
+    const lowCanvasGeo = new THREE.PlaneGeometry(1.20, 1.50);
+    const lowArtMats = [0, 1, 2, 3].map((k) => new THREE.MeshStandardMaterial({ map: makeNurseryArtTexture(k), roughness: 0.65 }));
+    const sideRugGeo = new THREE.PlaneGeometry(3.4, 5.2);
+    sideRugGeo.rotateX(-Math.PI / 2);
+    const sideRugMats = [0, 1, 2, 3].map((k) => new THREE.MeshStandardMaterial({ map: makeSideRugTexture(k), roughness: 0.88 }));
+
+    for (let z = 12; z < finishZ - 12; z += 22) {
+      const idx = Math.floor(z / 22);
+      const side = idx % 2 === 0 ? -1 : 1;
+
+      // Baby-eye-height framed art on wainscoting wall
+      const lowArt = new THREE.Group();
+      lowArt.position.set(side * (WALL_X - 0.18), 1.92, z + 6);
+      lowArt.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+      const lf = new THREE.Mesh(lowFrameGeo, frameWoodMat);
+      const lc = new THREE.Mesh(lowCanvasGeo, lowArtMats[idx % lowArtMats.length]);
+      lc.position.z = 0.06;
+      lowArt.add(lf, lc);
+      group.add(lowArt);
+
+      // Cozy woven side rug beside the racing lanes (breaks up bare corridor floor!)
+      const sRug = new THREE.Mesh(sideRugGeo, sideRugMats[(idx + room.id) % sideRugMats.length]);
+      sRug.position.set(-side * 6.3, 0.015, z + 2);
+      sRug.receiveShadow = true;
+      group.add(sRug);
     }
 
     // Bright Finish Back Wall + Centered Sunlit Sanctuary Window (visible behind Mom's Hug!)
@@ -794,7 +904,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
         const crib = buildNurseryCrib();
         crib.position.set(7.2, 0, z);
         crib.rotation.y = -Math.PI / 2;
-        group.add(crib);
+        addFloorContactShadow(group, crib.position.x, crib.position.z, 2.3, 1.5); group.add(crib);
         attachModel(group, 'plant', 4.2, [-8.2, 0, z + 5], rand() * 6);
         attachModel(group, 'duck', 1.5, [-6.0, 0, z - 4], 0.55);
       } else if (segIdx % 3 === 1) {
@@ -802,7 +912,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
         const toyShelf = buildStockedToyShelf();
         toyShelf.position.set(8.2, 0, z + 3);
         toyShelf.rotation.y = -Math.PI / 2;
-        group.add(toyShelf);
+        addFloorContactShadow(group, toyShelf.position.x, toyShelf.position.z, 1.4, 2.2); group.add(toyShelf);
       } else {
         attachModel(group, 'rockingchair', 4.8, [7.4, 0, z], -Math.PI * 0.62);
         attachModel(group, 'elephant', 1.9, [-6.2, 0, z + 4], 0.7);
@@ -814,7 +924,7 @@ export function buildRoomWorld(scene, room, seed = 42) {
       const cab = buildKitchenCabinet(5.2);
       cab.position.set(side * 8.0, 0, z);
       cab.rotation.y = side === 1 ? -Math.PI / 2 : Math.PI / 2;
-      group.add(cab);
+      addFloorContactShadow(group, cab.position.x, cab.position.z, 1.6, 2.8); group.add(cab);
       if (segIdx % 2 === 0) {
         attachModel(group, 'wetfloor', 2.2, [-6.2, 0, z + 5], 0.4);
         attachModel(group, 'plant', 4.0, [-8.4, 0, z - 4], 1.1);
@@ -1075,6 +1185,50 @@ export function buildRoomWorld(scene, room, seed = 42) {
   clutterInst.receiveShadow = true;
   group.add(clutterInst);
 
+  // V4.1 Instanced Pastel Toy Balls & Soft Floor Cushions beside lanes (stripped on Low tier for phone FPS!)
+  const ballCount = 56;
+  const ballInst = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.30, 12, 10),
+    new THREE.MeshPhysicalMaterial({ roughness: 0.28, clearcoat: 0.55 }),
+    ballCount
+  );
+  for (let i = 0; i < ballCount; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const sc = 0.78 + rand() * 0.52;
+    cDummy.position.set(side * (4.7 + rand() * 3.6), 0.30 * sc, 6 + rand() * (finishZ - 12));
+    cDummy.rotation.set(0, rand() * Math.PI, 0);
+    cDummy.scale.setScalar(sc);
+    cDummy.updateMatrix();
+    ballInst.setMatrixAt(i, cDummy.matrix);
+    ballInst.setColorAt(i, cCol.setHex(cPal[(i + 2) % cPal.length]));
+  }
+  ballInst.instanceMatrix.needsUpdate = true;
+  if (ballInst.instanceColor) ballInst.instanceColor.needsUpdate = true;
+  ballInst.castShadow = true;
+  ballInst.receiveShadow = true;
+  group.add(ballInst);
+
+  const cushionCount = 38;
+  const cushionInst = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.56, 0.62, 0.20, 14),
+    new THREE.MeshPhysicalMaterial({ roughness: 0.84, sheen: 0.65 }),
+    cushionCount
+  );
+  const cushPal = [0xffb3c1, 0xffe09a, 0xa8e0c8, 0xa8d4f8, 0xd8b8ff];
+  for (let i = 0; i < cushionCount; i++) {
+    const side = i % 2 === 0 ? 1 : -1;
+    cDummy.position.set(side * (5.2 + rand() * 3.2), 0.10, 10 + rand() * (finishZ - 16));
+    cDummy.rotation.set(0, rand() * Math.PI, 0);
+    cDummy.scale.set(0.85 + rand() * 0.4, 1, 0.85 + rand() * 0.4);
+    cDummy.updateMatrix();
+    cushionInst.setMatrixAt(i, cDummy.matrix);
+    cushionInst.setColorAt(i, cCol.setHex(cushPal[i % cushPal.length]));
+  }
+  cushionInst.instanceMatrix.needsUpdate = true;
+  if (cushionInst.instanceColor) cushionInst.instanceColor.needsUpdate = true;
+  cushionInst.receiveShadow = true;
+  group.add(cushionInst);
+
   // 11. Warm Sunlit Finish Sanctuary (Mother's Hug!)
   const finishGroup = new THREE.Group();
   finishGroup.position.set(0, 0, finishZ);
@@ -1095,10 +1249,10 @@ export function buildRoomWorld(scene, room, seed = 42) {
     finishGroup.add(pole);
   }
 
-  // Soft plush pastel circular rug for Mom & Pookie's hug!
+  // Soft plush warm blush-cream circular rug for Mom & Pookie's hug (rich tone, zero washout!)
   const hugRug = new THREE.Mesh(
     new THREE.CylinderGeometry(3.8, 3.9, 0.10, 40),
-    new THREE.MeshPhysicalMaterial({ color: 0xfff5ea, roughness: 0.88, sheen: 0.7 })
+    new THREE.MeshPhysicalMaterial({ color: 0xf0dac8, roughness: 0.90, sheen: 0.60 })
   );
   hugRug.position.set(0, 0.05, 5.8);
   hugRug.receiveShadow = true;
@@ -1106,32 +1260,36 @@ export function buildRoomWorld(scene, room, seed = 42) {
 
   const hugRugTrim = new THREE.Mesh(
     new THREE.RingGeometry(3.2, 3.55, 40),
-    new THREE.MeshStandardMaterial({ color: 0xffb3c1, roughness: 0.84, side: THREE.DoubleSide })
+    new THREE.MeshStandardMaterial({ color: 0xe68496, roughness: 0.84, side: THREE.DoubleSide })
   );
   hugRugTrim.rotation.x = -Math.PI / 2;
   hugRugTrim.position.set(0, 0.105, 5.8);
   finishGroup.add(hugRugTrim);
 
-  // Cute potted plant & rubber duck in the warm finish corner
-  attachModel(finishGroup, 'plant', 3.4, [-4.2, 0, 10.5], 0.5);
-  attachModel(finishGroup, 'duck', 1.1, [3.2, 0, 8.2], -0.8);
+  // Cute potted plant & rubber duck framing the cozy finish sanctuary
+  attachModel(finishGroup, 'plant', 3.4, [-3.8, 0, 9.8], 0.5);
+  attachModel(finishGroup, 'duck', 1.1, [3.0, 0, 8.0], -0.8);
 
-  // Warm golden portrait key + soft rim lighting on Mom & Pookie!
-  const hugKey = new THREE.PointLight(0xfff0d4, 4.8, 22, 1.4);
-  hugKey.position.set(2.4, 3.6, 3.4);
+  // Balanced FirstCry / Pixar portrait lighting: warm front face-fill (illuminates BOTH Mom & Baby faces evenly!) + golden back-rim!
+  const hugKey = new THREE.PointLight(0xfff4e0, 2.6, 14, 1.5);
+  hugKey.position.set(-0.2, 1.85, 3.7);
   finishGroup.add(hugKey);
-  const hugFill = new THREE.PointLight(0xffdec2, 2.6, 18, 1.4);
-  hugFill.position.set(-2.6, 2.8, 4.4);
-  finishGroup.add(hugFill);
+  const hugRim = new THREE.PointLight(0xffcc78, 2.4, 15, 1.5);
+  hugRim.position.set(-0.3, 2.5, 7.6);
+  finishGroup.add(hugRim);
   warmLights.push(hugKey);
 
   function syncSwitches() {
     sky.visible = SWITCHES.sky;
+    if (outdoorSkyDome) outdoorSkyDome.visible = SWITCHES.sky;
     sunLight.castShadow = SWITCHES.shadows;
     if (reflector) reflector.visible = SWITCHES.reflections;
     for (const b of volBeams) b.visible = SWITCHES.volumetric;
     dustMotes.visible = SWITCHES.volumetric;
+    const showExtras = SWITCHES.instancing && SWITCHES.quality !== 'low';
     clutterInst.visible = SWITCHES.instancing;
+    ballInst.visible = showExtras;
+    cushionInst.visible = showExtras;
   }
   syncSwitches();
 

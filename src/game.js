@@ -176,6 +176,7 @@ export function startPookieRacing() {
     applyRoomEnvironment(room);
 
     motherChar.root.position.set(0, 0, currentWorld.finishZ + 6.0);
+    motherChar.root.rotation.set(0, 0, 0);
     resetEntitiesToStart();
   }
 
@@ -200,6 +201,7 @@ export function startPookieRacing() {
     player.coinsEarned = 0;
     playerChar.setTierVisual(0, false);
     playerChar.root.position.set(player.x, 0, 0);
+    playerChar.root.rotation.set(0, 0, 0);
 
     beastZ = -7.2;
     beastChar.root.position.set(0, 0, beastZ);
@@ -696,15 +698,20 @@ export function startPookieRacing() {
       save.stars[currentRoomId] = Math.max(save.stars[currentRoomId] || 0, stars);
       writeSave(save);
 
-      // Position player right into Mother's warm hug on the sunlit rug!
-      player.x = 0;
-      player.y = 0;
-      player.z = currentWorld.finishZ + 5.42;
+      // Position Mom (right) & Pookie (left) side-by-side cheek-to-cheek at nearly equal Z so BOTH smiling faces are 100% clear!
+      const hugCenterZ = currentWorld.finishZ + 5.82;
+      motherChar.root.position.set(-0.34, 0, hugCenterZ + 0.04);
+      motherChar.root.rotation.set(0, -0.14, 0);
+
+      player.x = 0.30;
+      player.y = 0.22;
+      player.z = hugCenterZ - 0.02;
       player.crying = false;
       playerChar.setTierVisual(0, false);
-      playerChar.root.position.set(0, 0, player.z);
+      playerChar.root.position.set(player.x, player.y, player.z);
+      playerChar.root.rotation.set(0, Math.PI + 0.16, 0);
 
-      particles.burstConfetti(0, 2.0, currentWorld.finishZ + 5.7, 110);
+      particles.burstConfetti(0, 2.25, hugCenterZ, 95, true);
 
       ui.showFinish({
         place: finishPlace,
@@ -762,8 +769,8 @@ export function startPookieRacing() {
       }
     }
 
-    // Floating sunlit golden dust motes in volumetric light!
-    if (SWITCHES.volumetric && SWITCHES.instancing && Math.random() < rawDt * 18) {
+    // Floating sunlit golden dust motes in volumetric light! (skip in hug mode for clean portrait & higher FPS)
+    if (mode !== 'hug' && SWITCHES.volumetric && SWITCHES.instancing && Math.random() < rawDt * 18) {
       particles.spawn(
         player.x + (Math.random() - 0.5) * 9.0,
         0.9 + Math.random() * 3.8,
@@ -778,13 +785,15 @@ export function startPookieRacing() {
       );
     }
 
-    // Update character animations
+    // Update character animations (skip off-screen rivals & beast during hug for higher FPS)
     const pAnimSpeed = mode === 'menu' ? 0 : player.speed;
     playerChar.updateAnim(animTime, pAnimSpeed, player.tier, player.crying, mode === 'hug', player.turboTimer > 0, player.y);
-    for (const rv of rivals) {
-      rv.char.updateAnim(animTime, mode === 'menu' ? 0 : rv.speed, rv.tier, false, false, false);
+    if (mode !== 'hug') {
+      for (const rv of rivals) {
+        rv.char.updateAnim(animTime, mode === 'menu' ? 0 : rv.speed, rv.tier, false, false, false);
+      }
+      beastChar.updateAnim(animTime);
     }
-    beastChar.updateAnim(animTime);
     motherChar.updateAnim(animTime, mode === 'hug');
     particles.update(dt);
 
@@ -801,16 +810,16 @@ export function startPookieRacing() {
       camera.fov += (48 - camera.fov) * 0.08;
       camera.updateProjectionMatrix();
     } else if (mode === 'hug') {
-      // Intimate golden-lit side-3/4 portrait close-up showing BOTH Mom's smiling face & Pookie's joyful embrace!
-      const a = 1.42 + Math.sin(animTime * 0.4) * 0.12;
-      const cz = currentWorld.finishZ + 5.70;
-      camera.position.set(Math.sin(a) * 2.55, 1.36, cz - Math.cos(a) * 2.55);
-      camera.lookAt(0, 0.98, cz);
-      camera.fov += (44 - camera.fov) * 0.12;
+      // Heartwarming front-3/4 close-up portrait: BOTH Mom's smiling face & Pookie's happy face clearly visible cheek-to-cheek!
+      const cz = currentWorld.finishZ + 5.82;
+      const sway = Math.sin(animTime * 0.45) * 0.12;
+      camera.position.set(-0.04 + sway, 1.34, cz - 2.85);
+      camera.lookAt(-0.02, 1.04, cz);
+      camera.fov += (40 - camera.fov) * 0.18;
       camera.updateProjectionMatrix();
-      // Continuous celebration sparkles
-      if (Math.random() < rawDt * 4) {
-        particles.burstConfetti(0, 2.1, cz, 8);
+      // Gentle side-framed celebration confetti (never blocking faces!)
+      if (Math.random() < rawDt * 2.2) {
+        particles.burstConfetti(0, 2.2, cz, 5, true);
       }
     } else {
       // Dynamic chase camera with speed FOV kick & subtle bonk shake
@@ -846,8 +855,8 @@ export function startPookieRacing() {
       ? Math.max(0, (player.speed - 8.0) / 13) + (player.turboTimer > 0 ? 0.55 : 0)
       : 0;
     const turboFactor = mode === 'racing' && player.turboTimer > 0 ? 1.0 : 0.0;
-    const dofFactor = (mode === 'menu' || mode === 'hug') ? 0.65 : 0.0;
-    const fps = post.render(rawDt, { speedFactor, turboFactor, dofFactor, time: animTime });
+    const dofFactor = mode === 'menu' ? 0.55 : mode === 'hug' ? 0.22 : 0.0;
+    const fps = post.render(rawDt, { speedFactor, turboFactor, dofFactor, hugMode: mode === 'hug', time: animTime });
     if (Math.random() < 0.1) ui.updateFPS(fps);
   }
 
@@ -896,6 +905,11 @@ export function startPookieRacing() {
       if (raceTime < 1.0) raceTime = 36.4;
       player.z = currentWorld.finishZ + 0.5;
       stepRace(0.016);
+      const cz = currentWorld.finishZ + 5.82;
+      camera.position.set(-0.04, 1.34, cz - 2.85);
+      camera.fov = 40;
+      camera.lookAt(-0.02, 1.04, cz);
+      camera.updateProjectionMatrix();
     }
   };
 
