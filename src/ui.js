@@ -54,6 +54,7 @@ export function createUI(rootEl, callbacks) {
 
     <!-- In-Race HUD -->
     <div id="race-hud" class="race-hud hidden">
+      <div id="beast-vignette" class="beast-vignette"></div>
       <div class="hud-top">
         <div class="hud-left-cluster">
           <div class="hud-pill-row">
@@ -216,12 +217,32 @@ export function createUI(rootEl, callbacks) {
     callbacks.onStartRace(selectedRoom);
   });
 
-  // Touch buttons (support both pointerdown and click for instant mobile response)
+  // Touch buttons: instant pointerdown with visual press feedback & zero double-fire
   const bindTouch = (id, fn) => {
     const b = el(id);
-    b.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
+    let lastFire = 0;
+    const trigger = (e) => {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      const now = performance.now();
+      if (now - lastFire < 45) return;
+      lastFire = now;
+      b.classList.add('pressed');
       fn();
+    };
+    const release = () => b.classList.remove('pressed');
+    b.addEventListener('pointerdown', trigger, { passive: false });
+    b.addEventListener('pointerup', release);
+    b.addEventListener('pointercancel', release);
+    b.addEventListener('pointerleave', release);
+    // Prevent synthetic delayed click after touch from bubbling or double-firing
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (performance.now() - lastFire > 220) trigger(null);
+      setTimeout(release, 90);
     });
   };
   bindTouch('t-left', () => callbacks.onMoveLane(-1));
@@ -254,15 +275,19 @@ export function createUI(rootEl, callbacks) {
     el('cry-modal').classList.remove('show');
     el('finish-modal').classList.remove('show');
     el('beast-warning').classList.remove('show');
+    el('beast-vignette').classList.remove('show');
     el('toast-banner').classList.remove('show');
     el('hud-room-name').textContent = `${room.icon} ${room.name}`;
   }
 
-  function updateHUD({ place, tier, speed, wallet, floorMult, progress, beastProgress, distLeft, beastClose, turboReady }) {
+  function updateHUD({ place, tier, speed, wallet, floorMult, progress, beastProgress, distLeft, beastClose, turboReady, slowed }) {
     const ord = ['1st', '2nd', '3rd', '4th', '5th'][place - 1] || `${place}th`;
     el('hud-pos').textContent = `${ord} / 5`;
     const ti = TIERS[tier];
-    el('hud-tier').textContent = `${ti.icon} ${ti.name} · ${speed.toFixed(1)} m/s`;
+    el('hud-tier').textContent = slowed
+      ? `🍭 Slowed · ${speed.toFixed(1)} m/s`
+      : `${ti.icon} ${ti.name} · ${speed.toFixed(1)} m/s`;
+    el('hud-tier').classList.toggle('slowed', Boolean(slowed));
     el('hud-coins').textContent = wallet;
     el('hud-mult').textContent = `Floor ${floorMult.toFixed(2)}×`;
     const pct = Math.max(0, Math.min(100, progress * 100));
@@ -272,6 +297,7 @@ export function createUI(rootEl, callbacks) {
     el('hud-beast-mark').style.left = `${bpct}%`;
     el('hud-dist-left').textContent = `${Math.max(0, Math.round(distLeft))} m to Mom's Hug 🤱`;
     el('beast-warning').classList.toggle('show', beastClose);
+    el('beast-vignette').classList.toggle('show', beastClose);
     el('t-turbo').classList.toggle('show', tier === 5 && turboReady);
   }
 

@@ -1,6 +1,6 @@
 // Core game design constants for Pookie Racing (v4)
 
-export const LANE_X = [-2.55, 0, 2.55];
+export const LANE_X = [2.55, 0, -2.55]; // screen-left (+X) -> center (0) -> screen-right (-X) when camera looks toward +Z
 export const TRACK_WIDTH = 9.4;
 
 export const TIERS = [

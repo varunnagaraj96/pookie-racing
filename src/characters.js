@@ -885,7 +885,7 @@ export function createBaby({
   let carAttached = false;
   function attachToyCar() {
     if (carAttached) return;
-    const m = cloneModelScaled('toycar', 0.92);
+    const m = cloneModelScaled('toycar', 0.84);
     if (!m) return;
     m.rotation.y = 0;
     m.position.set(0, 0.0, 0.08);
@@ -1157,7 +1157,7 @@ export function createBaby({
 
     // ---- TIERS 1-5: VEHICLE RIDING POSES ----
     const rideBob = Math.sin(t * 10 + blinkSeed) * 0.025;
-    const seatY = tier === 1 ? 0.54 : tier === 4 ? 0.56 : tier === 5 ? 0.64 : 0.62;
+    const seatY = tier === 1 ? 0.54 : tier === 4 ? 0.78 : tier === 5 ? 0.68 : 0.62;
     const seatZ = tier === 1 ? -0.14 : tier === 4 ? -0.02 : -0.05;
 
     bodyRig.position.set(0, rideBob, 0);
@@ -1798,8 +1798,9 @@ export function createMother() {
       // so forearms and hands do not cross or sink into the baby's chest.
       mLeftArm.sh.rotation.set(-0.55, 1.35, -1.35);
       mLeftArm.el.rotation.set(-0.1, 1.2, 0.0);
-      mRightArm.sh.rotation.set(-0.2, -0.6, 0.35);
-      mRightArm.el.rotation.set(-0.9, 0, 0.0);
+      // Right arm comes warmly forward & inward to cradle Pookie's side for a genuine two-armed embrace!
+      mRightArm.sh.rotation.set(-0.82, -0.52, 0.55);
+      mRightArm.el.rotation.set(-1.12, 0.38, -0.22);
     } else {
       // Kneeling warmly with arms open wide welcoming the baby!
       spinePivot.rotation.set(0.14, 0, sway);

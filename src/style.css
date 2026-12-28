@@ -764,3 +764,92 @@ body.reel-mode #app {
 .progress-meta {
   gap: 10px;
 }
+
+
+/* v5 Pro-Gamer Mobile Controls, Beast Danger Vignette & Slow Cue */
+.touch-controls {
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 20;
+}
+
+.touch-btn {
+  width: 72px;
+  height: 72px;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  transition: transform 0.08s ease, background 0.08s ease, box-shadow 0.08s ease;
+}
+
+.touch-btn:active,
+.touch-btn.pressed {
+  transform: scale(0.90);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 3px 12px rgba(255, 130, 75, 0.45);
+}
+
+.hud-pill.tier.slowed {
+  background: rgba(255, 77, 166, 0.88);
+  color: #fff;
+}
+
+.beast-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  box-shadow: inset 0 0 65px 14px rgba(220, 38, 38, 0.45);
+}
+
+.beast-vignette.show {
+  opacity: 1;
+  animation: vignettePulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes vignettePulse {
+  from { box-shadow: inset 0 0 45px 8px rgba(220, 38, 38, 0.28); }
+  to { box-shadow: inset 0 0 78px 18px rgba(220, 38, 38, 0.56); }
+}
+
+@media (max-height: 700px) {
+  .menu-overlay {
+    overflow-y: auto;
+    justify-content: flex-start;
+    gap: 12px;
+  }
+}
+
+@media (max-width: 560px) {
+  .touch-btn {
+    width: 74px;
+    height: 74px;
+    border-radius: 22px;
+    font-size: 26px;
+  }
+  .touch-btn.jump,
+  .touch-btn.turbo {
+    width: 78px;
+  }
+  .touch-group {
+    gap: 12px;
+  }
+}
+
+/* Keep beast warning cleanly below the top progress bar so it never obstructs upcoming hurdles */
+.beast-warning {
+  position: absolute;
+  top: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  align-self: auto;
+  z-index: 18;
+  white-space: nowrap;
+}
+
+@media (max-width: 560px) {
+  .beast-warning {
+    top: 122px;
+    font-size: 12px;
+    padding: 5px 12px;
+  }
+}

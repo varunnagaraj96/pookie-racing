@@ -51,6 +51,7 @@ export function startPookieRacing() {
 
   const scene = new THREE.Scene();
   const _pickupFwd = new THREE.Vector3();
+  const _projVec = new THREE.Vector3();
   const camera = new THREE.PerspectiveCamera(56, 16 / 9, 0.2, 220);
 
   // Primary directional sun light (tightly fitted shadow frustum follows player!)
@@ -147,7 +148,10 @@ export function startPookieRacing() {
     missedGates: 0,
     pacifierLeft: ECONOMY.pacifierTapsNeeded,
     coinStreak: 0,
-    coinsEarned: 0
+    coinsEarned: 0,
+    jumpBuffer: 0,
+    cryGraceTimer: 0,
+    bumpCooldown: 0
   };
 
   let beastZ = -14;
@@ -169,7 +173,7 @@ export function startPookieRacing() {
     });
   }
 
-  function loadRoom(roomId) {
+  function loadRoom(roomId, forRace = false) {
     currentRoomId = roomId;
     const room = ROOMS[roomId];
     if (currentWorld) currentWorld.dispose();
@@ -178,10 +182,10 @@ export function startPookieRacing() {
 
     motherChar.root.position.set(0, 0, currentWorld.finishZ + 6.0);
     motherChar.root.rotation.set(0, 0, 0);
-    resetEntitiesToStart();
+    resetEntitiesToStart(forRace);
   }
 
-  function resetEntitiesToStart() {
+  function resetEntitiesToStart(forRace = false) {
     player.lane = 1;
     player.x = LANE_X[1];
     player.y = 0;
@@ -200,25 +204,39 @@ export function startPookieRacing() {
     player.pacifierLeft = ECONOMY.pacifierTapsNeeded;
     player.coinStreak = 0;
     player.coinsEarned = 0;
+    player.jumpBuffer = 0;
+    player.cryGraceTimer = 0;
+    player.bumpCooldown = 0;
     playerChar.setTierVisual(0, false);
     playerChar.root.position.set(player.x, 0, 0);
     playerChar.root.rotation.set(0, 0, 0);
 
-    beastZ = -7.2;
+    beastZ = -9.2;
     beastChar.root.position.set(0, 0, beastZ);
 
     const rng = createRng(URL_FLAGS.seed + currentRoomId * 31);
-    const startOffsets = [
-      { lane: 0, z: -0.7, x: -1.75 },
-      { lane: 2, z: -0.7, x: 1.75 },
-      { lane: 0, z: -1.8, x: -2.95 },
-      { lane: 2, z: -1.8, x: 2.95 }
-    ];
+    // Clean non-overlapping formations:
+    // - Race start: staggered 3-lane grid (min pairwise separation >= 2.2 m)
+    // - Menu screen: symmetric V-formation with all 5 babies clearly separated
+    const startOffsets = forRace
+      ? [
+          { lane: 0, z: -1.35, x: LANE_X[0] },
+          { lane: 2, z: -1.35, x: LANE_X[2] },
+          { lane: 0, z: -3.65, x: LANE_X[0] },
+          { lane: 2, z: -3.65, x: LANE_X[2] }
+        ]
+      : [
+          { lane: 0, z: -0.95, x: 1.50 },
+          { lane: 2, z: -0.95, x: -1.50 },
+          { lane: 0, z: -2.20, x: 2.75 },
+          { lane: 2, z: -2.20, x: -2.75 }
+        ];
     rivals = rivalChars.map((rc, i) => {
       const st = startOffsets[i];
       const sx = st.x !== undefined ? st.x : LANE_X[st.lane];
       rc.char.setTierVisual(0, false);
       rc.char.root.position.set(sx, 0, st.z);
+      rc.char.root.rotation.set(0, 0, 0);
       return {
         ...rc,
         lane: st.lane,
@@ -227,7 +245,7 @@ export function startPookieRacing() {
         tier: 0,
         speed: TIERS[0].speed,
         slowTimer: 0,
-        decisionTimer: 0.4 + rng() * 0.8
+        decisionTimer: 0.45 + rng() * 0.7
       };
     });
   }
@@ -238,7 +256,7 @@ export function startPookieRacing() {
     },
     onStartRace(roomId) {
       sound.unlock();
-      loadRoom(roomId);
+      loadRoom(roomId, true);
       mode = 'racing';
       raceTime = 0;
       ui.showRaceHUD(ROOMS[roomId]);
@@ -247,7 +265,7 @@ export function startPookieRacing() {
     onReturnMenu() {
       sound.stopCryLoop();
       mode = 'menu';
-      loadRoom(currentRoomId);
+      loadRoom(currentRoomId, Boolean(URL_FLAGS.autoStart));
       ui.showMenu(save.wallet, save.stars, currentRoomId);
     },
     onToggleMute() {
@@ -264,11 +282,7 @@ export function startPookieRacing() {
       }
     },
     onJump() {
-      if (mode !== 'racing' || player.crying) return;
-      if (player.y <= 0.02) {
-        player.vy = TIERS[player.tier].jumpVel;
-        sound.playJump();
-      }
+      jumpPlayer();
     },
     onTurbo() {
       if (mode !== 'racing' || player.crying) return;
@@ -314,8 +328,10 @@ export function startPookieRacing() {
     }
     if (newTier === 5) player.turboReady = true;
     playerChar.setTierVisual(player.tier, player.hasShield);
-    // Push Crumble Beast slightly back so recovery feels fair
-    beastZ = Math.min(beastZ, player.z - 8.5);
+    // Grace period + heroic recovery boost so feeding feels great
+    player.cryGraceTimer = 2.5;
+    player.boostTimer = Math.max(player.boostTimer, 1.15);
+    beastZ = Math.min(beastZ, player.z - 9.5);
     sound.playFeedHappy();
     ui.updateCryModal(false, save.wallet, player.pacifierLeft);
     ui.showToast(msg, 1600);
@@ -345,15 +361,17 @@ export function startPookieRacing() {
     post.syncSwitches();
   });
 
-  // Keyboard controls + LEVEL 0..11 live hotkeys
+  // Keyboard controls + LEVEL 0..10 live hotkeys
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'ArrowLeft' || e.code === 'KeyA') ui.onMoveLane ? null : moveLane(-1);
-    else if (e.code === 'ArrowRight' || e.code === 'KeyD') moveLane(1);
-    else if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+      if (!e.repeat) moveLane(-1);
+    } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+      if (!e.repeat) moveLane(1);
+    } else if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
       e.preventDefault();
-      jumpPlayer();
+      if (!e.repeat) jumpPlayer();
     } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') {
-      turboPlayer();
+      if (!e.repeat) turboPlayer();
     } else if (e.key >= '0' && e.key <= '9') {
       setLevel(parseInt(e.key, 10));
     } else if (e.key === '-' || e.key === '=' || e.key === '+') {
@@ -371,9 +389,13 @@ export function startPookieRacing() {
   }
   function jumpPlayer() {
     if (mode !== 'racing' || player.crying) return;
-    if (player.y <= 0.02) {
+    if (player.y <= 0.04) {
       player.vy = TIERS[player.tier].jumpVel;
+      player.jumpBuffer = 0;
       sound.playJump();
+    } else {
+      // 150 ms jump input buffer so tapping Hop right before landing feels snappy!
+      player.jumpBuffer = 0.15;
     }
   }
   function turboPlayer() {
@@ -386,24 +408,44 @@ export function startPookieRacing() {
     }
   }
 
-  // Mobile Swipe Gestures on Canvas
+  // Instant Mobile Swipe Gestures (ignores touches starting on buttons/modals)
+  const appEl = document.getElementById('app');
   let touchStartX = 0;
   let touchStartY = 0;
-  canvas.addEventListener('touchstart', (e) => {
-    if (!e.touches.length) return;
+  let swipeActive = false;
+  let swipeFired = false;
+
+  appEl.addEventListener('touchstart', (e) => {
+    if (!e.touches.length || mode !== 'racing' || player.crying) {
+      swipeActive = false;
+      return;
+    }
+    if (e.target && e.target.closest && e.target.closest('button, .cry-modal, .finish-modal, .fx-drawer-wrap')) {
+      swipeActive = false;
+      return;
+    }
     touchStartX = e.touches[0].clientX;
     touchStartY = e.touches[0].clientY;
+    swipeActive = true;
+    swipeFired = false;
   }, { passive: true });
 
-  canvas.addEventListener('touchend', (e) => {
-    if (!e.changedTouches.length || mode !== 'racing') return;
-    const dx = e.changedTouches[0].clientX - touchStartX;
-    const dy = e.changedTouches[0].clientY - touchStartY;
-    if (Math.abs(dx) > 32 && Math.abs(dx) > Math.abs(dy)) {
+  appEl.addEventListener('touchmove', (e) => {
+    if (!swipeActive || swipeFired || !e.touches.length || mode !== 'racing' || player.crying) return;
+    const dx = e.touches[0].clientX - touchStartX;
+    const dy = e.touches[0].clientY - touchStartY;
+    if (Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+      swipeFired = true;
       moveLane(dx > 0 ? 1 : -1);
-    } else if (dy < -36 && Math.abs(dy) > Math.abs(dx)) {
+    } else if (dy < -32 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+      swipeFired = true;
       jumpPlayer();
     }
+  }, { passive: true });
+
+  appEl.addEventListener('touchend', () => {
+    swipeActive = false;
+    swipeFired = false;
   }, { passive: true });
 
   function handleResize() {
@@ -465,13 +507,22 @@ export function startPookieRacing() {
       const targetX = LANE_X[player.lane];
       player.x += (targetX - player.x) * Math.min(1, dt * 11);
 
-      // Jump gravity
+      if (player.cryGraceTimer > 0) player.cryGraceTimer = Math.max(0, player.cryGraceTimer - dt);
+      if (player.bumpCooldown > 0) player.bumpCooldown = Math.max(0, player.bumpCooldown - dt);
+      if (player.jumpBuffer > 0) player.jumpBuffer = Math.max(0, player.jumpBuffer - dt);
+
+      // Jump gravity + buffered instant hop on touchdown
       if (player.y > 0 || player.vy > 0) {
         player.vy -= 21 * dt;
         player.y += player.vy * dt;
         if (player.y <= 0) {
           player.y = 0;
           player.vy = 0;
+          if (player.jumpBuffer > 0) {
+            player.vy = TIERS[player.tier].jumpVel;
+            player.jumpBuffer = 0;
+            sound.playJump();
+          }
         }
       }
 
@@ -498,7 +549,7 @@ export function startPookieRacing() {
     }
 
     playerChar.root.position.set(player.x, player.y, player.z);
-    playerChar.root.rotation.z = (LANE_X[player.lane] - player.x) * -0.09;
+    playerChar.root.rotation.z = THREE.MathUtils.clamp((LANE_X[player.lane] - player.x) * 0.10, -0.24, 0.24);
 
     // Collisions: Coins
     for (const c of ent.coins) {
@@ -539,11 +590,13 @@ export function startPookieRacing() {
         particles.burst(player.x, 1.1, player.z, [TIERS[player.tier].color, 0xffffff, 0xffca3a], 24, 5.5, 0.75, 1.1);
       } else if (!gt.passed && player.z > gt.z + 2.2) {
         gt.passed = true;
-        player.missedGates += 1;
-        if (player.missedGates >= 2 && !player.crying) {
-          triggerCrying('Missed 2 Power-Up Gates!');
-        } else {
-          ui.showToast('⚠️ Missed a Power-Up! Don\'t miss the next one!', 1200);
+        if (player.cryGraceTimer <= 0) {
+          player.missedGates += 1;
+          if (player.missedGates >= 2 && !player.crying) {
+            triggerCrying('Missed 2 Power-Up Gates!');
+          } else {
+            ui.showToast('⚠️ Missed a Power-Up! Don\'t miss the next one!', 1200);
+          }
         }
       }
     }
@@ -556,7 +609,7 @@ export function startPookieRacing() {
       }
       if (h.hit) continue;
       const hx = h.mesh.position.x;
-      if (Math.abs(h.z - player.z) < 1.05 && Math.abs(hx - player.x) < 1.0 && player.y < 0.72) {
+      if (Math.abs(h.z - player.z) < 1.0 && Math.abs(hx - player.x) < 0.95 && player.y < 0.62) {
         h.hit = true;
         h.mesh.visible = false;
         if (player.hasShield) {
@@ -602,18 +655,62 @@ export function startPookieRacing() {
       }
     }
 
+    // Helper: pick the cleanest, non-overlapping lane for a rival
+    function pickOpenLane(rv) {
+      let bestLane = rv.lane;
+      let bestScore = -1e9;
+      for (let lane = 0; lane < 3; lane++) {
+        let score = lane === rv.lane ? 4 : 0;
+        const lx = LANE_X[lane];
+        // Avoid upcoming toy hurdles
+        for (const h of ent.hazards) {
+          if (h.hit) continue;
+          const dz = h.z - rv.z;
+          if (dz > -0.5 && dz < 14 && Math.abs(h.mesh.position.x - lx) < 1.15) {
+            score -= 48 * rv.cfg.dodgeSkill;
+          }
+        }
+        // Avoid candies (weighted by candyResist)
+        for (const cd of ent.candies) {
+          if (cd.hit) continue;
+          const dz = cd.z - rv.z;
+          if (dz > 0 && dz < 12 && cd.lane === lane) {
+            score -= 22 * rv.cfg.candyResist;
+          }
+        }
+        // Seek upcoming power-up gate
+        for (const gt of ent.gates) {
+          if (gt.collected) continue;
+          const dz = gt.z - rv.z;
+          if (dz > 1.5 && dz < 24 && gt.lane === lane) {
+            score += 26 * rv.cfg.gateSeek;
+          }
+        }
+        // Strongly avoid lanes already occupied by player or another rival nearby!
+        if (Math.abs(player.z - rv.z) < 3.4 && (player.lane === lane || Math.abs(player.x - lx) < 1.3)) {
+          score -= 70;
+        }
+        for (const other of rivals) {
+          if (other === rv) continue;
+          if (Math.abs(other.z - rv.z) < 3.4 && (other.lane === lane || Math.abs(other.x - lx) < 1.3)) {
+            score -= 75;
+          }
+        }
+        score += (Math.random() - 0.5) * 4;
+        if (score > bestScore) {
+          bestScore = score;
+          bestLane = lane;
+        }
+      }
+      return bestLane;
+    }
+
     // Update 4 Rival AI Babies
     for (const rv of rivals) {
       rv.decisionTimer -= dt;
       if (rv.decisionTimer <= 0) {
-        rv.decisionTimer = 0.7 + Math.random() * 1.1;
-        // Seek nearby gate or dodge hazard
-        const upcomingGate = ent.gates.find((g) => g.z > rv.z && g.z - rv.z < 24);
-        if (upcomingGate && Math.random() < rv.cfg.gateSeek) {
-          rv.lane = upcomingGate.lane;
-        } else {
-          rv.lane = Math.max(0, Math.min(2, rv.lane + Math.floor(Math.random() * 3) - 1));
-        }
+        rv.decisionTimer = 0.45 + Math.random() * 0.55;
+        rv.lane = pickOpenLane(rv);
       }
 
       // Auto-upgrade rival tiers along track progress
@@ -636,8 +733,56 @@ export function startPookieRacing() {
       }
       rv.speed += (rSpeed - rv.speed) * Math.min(1, dt * 4);
       rv.z += rv.speed * dt;
-      rv.x += (LANE_X[rv.lane] - rv.x) * Math.min(1, dt * 6);
+      rv.x += (LANE_X[rv.lane] - rv.x) * Math.min(1, dt * 8);
+    }
+
+    // Hard Baby-to-Baby Separation Solver (2 passes -> ZERO mesh overlap!)
+    const MIN_SEP_X = 1.25;
+    const MIN_SEP_Z = 1.65;
+    for (let iter = 0; iter < 2; iter++) {
+      // 1) Player <-> Rival separation (never hijacks player's chosen lane; rival yields cleanly!)
+      for (const rv of rivals) {
+        const dx = rv.x - player.x;
+        const dz = rv.z - player.z;
+        if (Math.abs(dx) < MIN_SEP_X && Math.abs(dz) < MIN_SEP_Z) {
+          // Nudge rival to an open adjacent lane if available
+          const openLane = pickOpenLane(rv);
+          if (openLane !== player.lane) rv.lane = openLane;
+          // Push rival cleanly outside the Z clearance envelope
+          const pushDir = dz >= 0 ? 1 : -1;
+          rv.z = player.z + pushDir * (MIN_SEP_Z + 0.06);
+          // Slight playful bump feedback
+          if (iter === 0 && player.bumpCooldown <= 0 && !player.crying) {
+            player.bumpCooldown = 0.65;
+            particles.burst((player.x + rv.x) * 0.5, 0.7, (player.z + rv.z) * 0.5, [0xfff3b0, 0xffb38a], 6, 2.4, 0.35, 0.6);
+          }
+        }
+      }
+      // 2) Rival <-> Rival separation
+      for (let i = 0; i < rivals.length; i++) {
+        for (let j = i + 1; j < rivals.length; j++) {
+          const a = rivals[i];
+          const b = rivals[j];
+          const dx = b.x - a.x;
+          const dz = b.z - a.z;
+          if (Math.abs(dx) < MIN_SEP_X && Math.abs(dz) < MIN_SEP_Z) {
+            // Trailing rival yields in Z and looks for an open lane
+            if (a.z >= b.z) {
+              b.z = a.z - (MIN_SEP_Z + 0.06);
+              if (b.lane === a.lane) b.lane = pickOpenLane(b);
+            } else {
+              a.z = b.z - (MIN_SEP_Z + 0.06);
+              if (a.lane === b.lane) a.lane = pickOpenLane(a);
+            }
+          }
+        }
+      }
+    }
+
+    // Apply final rival transforms & smooth banking lean
+    for (const rv of rivals) {
       rv.char.root.position.set(rv.x, 0, rv.z);
+      rv.char.root.rotation.z = THREE.MathUtils.clamp((LANE_X[rv.lane] - rv.x) * 0.09, -0.22, 0.22);
     }
 
     // Crumble Beast elastic chase AI!
@@ -649,6 +794,9 @@ export function startPookieRacing() {
     if (!player.crying && distBehind > 17) bSpeed *= 1.35; // Keep tension visible
     if (!player.crying && distBehind < 6.5) bSpeed *= 0.82; // Let player escape if running well
     beastZ += bSpeed * dt;
+    if (!player.crying && (player.z - beastZ) < 6.0) {
+      camShake = Math.max(camShake, 0.055 * (1 - (player.z - beastZ) / 6.0));
+    }
     beastChar.root.position.set(
       player.x * 0.55 + Math.sin(raceTime * 2.2) * 0.5,
       0,
@@ -740,7 +888,8 @@ export function startPookieRacing() {
         beastProgress: Math.max(0, beastZ / room.length),
         distLeft: room.length - player.z,
         beastClose: (player.z - beastZ) < 8.5,
-        turboReady: player.turboReady
+        turboReady: player.turboReady,
+        slowed: player.slowTimer > 0
       });
     }
   }
@@ -837,38 +986,41 @@ export function startPookieRacing() {
         camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, rawDt * 12);
         camera.lookAt(player.x * 0.45 - 0.15, 0.96, player.z - 1.8);
       } else {
-        // Cinematic low dynamic chase camera!
-        const targetCamX = player.x * 0.62 + sx;
-        const targetCamY = 1.68 + player.y * 0.32 + sy;
-        const targetCamZ = player.z - 4.35;
-        camera.position.x += (targetCamX - camera.position.x) * Math.min(1, rawDt * 8);
-        camera.position.y += (targetCamY - camera.position.y) * Math.min(1, rawDt * 8);
-        camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, rawDt * 11);
-        camera.lookAt(player.x * 0.38, 1.36 + player.y * 0.22, player.z + 10.5);
+        // Pro-gamer dynamic chase camera: crisp obstacle sightlines on both desktop & portrait mobile!
+        const isPortrait = camera.aspect < 0.85;
+        const targetCamX = player.x * 0.58 + sx;
+        const targetCamY = (isPortrait ? 2.48 : 2.15) + player.y * 0.28 + sy;
+        const targetCamZ = player.z - (isPortrait ? 5.25 : 4.85);
+        camera.position.x += (targetCamX - camera.position.x) * Math.min(1, rawDt * 9);
+        camera.position.y += (targetCamY - camera.position.y) * Math.min(1, rawDt * 9);
+        camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, rawDt * 12);
+        camera.lookAt(player.x * 0.36, (isPortrait ? 1.12 : 1.18) + player.y * 0.20, player.z + 12.2);
       }
 
-      const targetFov = 56 + Math.max(0, (player.speed - 5) * 0.95) + (player.turboTimer > 0 ? 11 : 0);
+      const portraitFovBoost = camera.aspect < 0.85 ? 8 : 0;
+      const targetFov = 56 + portraitFovBoost + Math.max(0, (player.speed - 5) * 0.90) + (player.turboTimer > 0 ? 10 : 0);
       camera.fov += (targetFov - camera.fov) * Math.min(1, rawDt * 5);
       camera.updateProjectionMatrix();
     }
 
-    // Hide pickups that are too close to the camera, after the camera has been placed this frame.
+    // Hide only pickups that have already passed behind the baby (so coins/gates NEVER vanish in front of you!)
     if (currentWorld && mode === 'racing') {
-      const hideNearCamera = (mesh, done) => {
+      const hideBehindCamera = (mesh, done) => {
         if (done) { mesh.visible = false; return; }
+        if (mesh.position.z < player.z - 0.55) {
+          mesh.visible = false;
+          return;
+        }
         const dx = mesh.position.x - camera.position.x;
         const dy = mesh.position.y - camera.position.y;
         const dz = mesh.position.z - camera.position.z;
-        const dist = Math.hypot(dx, dy, dz);
         camera.getWorldDirection(_pickupFwd);
         const depth = dx * _pickupFwd.x + dy * _pickupFwd.y + dz * _pickupFwd.z;
-        // Cull pickups in the near foreground. A side-lane coin ~5 m away still filled
-        // the crawl frame, so hide anything closer than ~7 m along the view direction.
-        mesh.visible = depth > 7.0 && dist > 6.6;
+        mesh.visible = depth > 3.2;
       };
-      for (const c of currentWorld.entities.coins) hideNearCamera(c.mesh, c.collected);
-      for (const gt of currentWorld.entities.gates) hideNearCamera(gt.mesh, gt.collected);
-      for (const cd of currentWorld.entities.candies) hideNearCamera(cd.mesh, cd.hit);
+      for (const c of currentWorld.entities.coins) hideBehindCamera(c.mesh, c.collected);
+      for (const gt of currentWorld.entities.gates) hideBehindCamera(gt.mesh, gt.collected);
+      for (const cd of currentWorld.entities.candies) hideBehindCamera(cd.mesh, cd.hit);
     }
 
     const speedFactor = mode === 'racing'
@@ -882,17 +1034,50 @@ export function startPookieRacing() {
 
   // Expose deterministic test/inspection hook for Playwright verification & snaps
   window.__POOKIE__ = {
-    getState: () => ({ mode, roomId: currentRoomId, tier: player.tier, z: player.z, beastZ, crying: player.crying, wallet: save.wallet, level: SWITCHES.LEVEL }),
+    getState: () => {
+      camera.updateMatrixWorld();
+      _projVec.set(player.x, player.y + 0.5, player.z).project(camera);
+      const allBabies = [{ id: 'player', x: player.x, z: player.z }, ...rivals.map((r) => ({ id: r.cfg.id, x: r.x, z: r.z }))];
+      let minBabyDist = Infinity;
+      let minPair = null;
+      for (let i = 0; i < allBabies.length; i++) {
+        for (let j = i + 1; j < allBabies.length; j++) {
+          const d = Math.hypot(allBabies[i].x - allBabies[j].x, allBabies[i].z - allBabies[j].z);
+          if (d < minBabyDist) {
+            minBabyDist = d;
+            minPair = [allBabies[i].id, allBabies[j].id];
+          }
+        }
+      }
+      return {
+        mode,
+        roomId: currentRoomId,
+        tier: player.tier,
+        lane: player.lane,
+        x: player.x,
+        y: player.y,
+        z: player.z,
+        screenX: _projVec.x, // -1 = far screen left, +1 = far screen right
+        beastZ,
+        crying: player.crying,
+        wallet: save.wallet,
+        level: SWITCHES.LEVEL,
+        minBabyDist,
+        minPair,
+        rivals: rivals.map((r) => ({ id: r.cfg.id, lane: r.lane, x: r.x, z: r.z, tier: r.tier }))
+      };
+    },
     setLevel,
-    loadRoom: (id) => { loadRoom(id); if (mode === 'menu') ui.showMenu(save.wallet, save.stars, id); },
+    loadRoom: (id) => { loadRoom(id, false); if (mode === 'menu') ui.showMenu(save.wallet, save.stars, id); },
     startRace: (id = 0) => {
       sound.stopCryLoop();
-      loadRoom(id);
+      loadRoom(id, true);
       mode = 'racing';
       raceTime = 0;
       ui.showRaceHUD(ROOMS[id]);
-      camera.position.set(0, 1.68, -4.35);
-      camera.lookAt(0, 1.36, 10.5);
+      const isPortrait = camera.aspect < 0.85;
+      camera.position.set(0, isPortrait ? 2.48 : 2.15, isPortrait ? -5.25 : -4.85);
+      camera.lookAt(0, isPortrait ? 1.12 : 1.18, 12.2);
     },
     setTier: (t, turbo = false) => {
       player.tier = Math.max(0, Math.min(5, t));

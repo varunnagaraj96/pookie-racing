@@ -1160,7 +1160,9 @@ export function buildRoomWorld(scene, room, seed = 42) {
       zoneMesh.receiveShadow = true;
     }
     group.add(zoneMesh);
-    entities.zones.push({ mesh: zoneMesh, x: LANE_X[lane], z, lane, kind });
+    const zoneHalfLen = kind === 'conveyor' ? 3.1 : kind === 'rug' || kind === 'carpet' ? 2.6 : 1.3;
+    const zoneEffect = kind === 'conveyor' ? 'boost' : kind === 'milk' ? 'slip' : kind === 'sprinkler' ? 'mist' : 'drag';
+    entities.zones.push({ mesh: zoneMesh, x: LANE_X[lane], z, zStart: z - zoneHalfLen, zEnd: z + zoneHalfLen, lane, kind, effect: zoneEffect });
   }
 
   // 10. Instanced Pastel Floor Clutter (scattered wooden blocks along edges)

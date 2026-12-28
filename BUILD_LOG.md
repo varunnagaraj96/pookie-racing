@@ -320,3 +320,15 @@ After reviewing v2 honestly at ~5/10 (corridor feel, flat lighting, box/blob toy
 ### Known gaps
 - In the hug, only Mom's far-side arm visibly wraps; her other arm hangs at her side, so the embrace reads as one-armed. The result card covers the lower bodies.
 - The hug finale still uses the front portrait framing, so the wrap arm is mostly hidden behind the baby.
+
+## v5 — Pro-Gamer Gameplay Polish, Fixed Steering & Zero-Overlap Racing (2026-12-28)
+- **Fixed inverted Left/Right controls**: Reordered `LANE_X` in `src/config.js` to `[2.55, 0, -2.55]` so `lane 0` is screen-left (`+X`), `lane 1` is center (`0`), and `lane 2` is screen-right (`-X`) relative to the `+Z` chase camera. Fixed lane-banking lean direction in `src/game.js`.
+- **Hardened mobile touch & swipe controls**: Added `touch-action: none`, enlarged `74×74px` thumb buttons, instant `.pressed` feedback, double-fire guard on `pointerdown`/`click`, keyboard `e.repeat` guard, and low-latency `touchmove` swipe detection on `#app` (ignoring buttons/modals).
+- **Eliminated baby-to-baby overlapping**: Replaced stacked start offsets with a staggered 3-lane race grid (and symmetric non-overlapping menu V-formation), upgraded rival AI to score lanes against hazards/candies/gates/occupied baby lanes, and added a 2-pass physical separation solver (`MIN_SEP_X = 1.25`, `MIN_SEP_Z = 1.65`) between all babies.
+- **Pro-Gamer Critique & Redo Pass**:
+  - Fixed `hideNearCamera` so coins, power-up gates, and candies no longer vanish 2.65 m in front of the baby (culling only behind the baby).
+  - Fixed room signature zones (`zStart`, `zEnd`, `effect`) in `src/world.js` so rugs, spilled milk, toy-store conveyors, and backyard sprinklers actually trigger.
+  - Raised chase camera sightlines + portrait mobile FOV boost (`+8°`) and lifted Tier 4 `ToyCar` baby seating (`seatY = 0.78`) so the baby is clearly visible above the car.
+  - Added 150 ms jump input buffer, forgiving hurdle clearance (`y < 0.62`), 2.5 s post-crying recovery grace + boost, Crumble Beast proximity camera rumble + pulsing danger vignette, and repositioned the beast warning banner below the HUD progress bar so it never blocks the track.
+  - Adjusted Mom's right arm in the Mother's Hug finale for a warmer two-armed embrace.
+- **Verification**: `scripts/e2e-v5.mjs` passed on Desktop (`1280×720`) and Mobile Touch (`390×844`, `hasTouch: true`) with verified screen-space steering (`screenX` left/right), 16 s active race zero-overlap (`minBabyDist = 1.84 m`), and `0` console/page errors.
