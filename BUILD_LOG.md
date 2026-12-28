@@ -153,3 +153,48 @@ gh api -X POST repos/varunnagaraj96/pookie-racing/pages -f build_type=workflow
 gh run list --repo varunnagaraj96/pookie-racing --limit 3
 SNAP_URL=https://varunnagaraj96.github.io/pookie-racing/ node scripts/snap.mjs
 ```
+
+
+---
+
+## 7. v2 Hyperrealism & Pixar Character Overhaul (9/10 Pass)
+
+After v1 scored 2/10 visually (flat procedural canvas textures, unmodelled boxes, primitive baby, empty corridor walls), we rebuilt the entire look around the 10-word realism stack and real CC0 photo-scanned assets:
+
+### Real CC0 Photo-Scanned Assets Downloaded from Poly Haven (`public/assets/`)
+All textures (1K Diffuse + NormalGL + ARM [AO/Roughness/Metalness]) and 1K HDRIs are **CC0 1.0 Universal (Public Domain)** from [Poly Haven](https://polyhaven.com/):
+- `plank_flooring_04` → `wood_diff/nor/arm.jpg` (Sunlit Nursery & Cosy Living Room oak planks)
+- `interior_tiles` → `kitchen_diff/nor/arm.jpg` (Marble Kitchen glossy tiled floor)
+- `terrazzo_tiles` → `terrazzo_diff/nor/arm.jpg` (Grand Toy Store polished terrazzo floor)
+- `beige_wall_001` → `wall_diff/nor/arm.jpg` (Subtle photo-scanned plaster walls)
+- `concrete_pavers_02` → `patio_diff/nor/arm.jpg` (Sunny Backyard patio walkway)
+- `grass_ground` → `grass_diff/nor/arm.jpg` (Sunny Backyard lawns)
+- `curly_teddy_natural` → `plush_diff/nor/arm.jpg` (Plush rugs, baby onesie/diaper fabric normal detail, Crumble Beast caramel dough base)
+- `cayley_interior` → `hdris/interior.hdr` (1K equirectangular interior HDRI via `RGBELoader` + `PMREMGenerator`)
+- `citrus_orchard_puresky` → `hdris/outdoor.hdr` (1K outdoor sky HDRI for Sunny Backyard)
+
+### 10-Word Realism Stack (`LEVEL 0–10` + `Low / High / Ultra` Quality Toggle)
+1. **Hard-Surface Modeling:** Replaced all raw boxes with bevelled `RoundedBoxGeometry`, `CapsuleGeometry`, and multi-part architectural & toy models (slatted wooden cribs, stocked nursery bookshelves, shaker kitchen cabinets with brass handles & granite counters, tufted living room sofas with pillows & glowing floor lamps, white picket fences with individual pickets, multi-shelf neon toy store gondolas, abacus Push Walker, spoked Tricycle with brass bell, retro Pedal Toy Car with chrome grille & windshield, twin-booster Rocket Stroller with fins).
+2. **PBR Materials:** Real Poly Haven 1K `map`, `normalMap`, `roughnessMap`, `aoMap` + `MeshPhysicalMaterial` clearcoat plastics, fabric sheen, and soft wrap-lit baby skin subsurface transmission/sheen.
+3. **Instancing:** GPU `InstancedMesh` for 180 scattered bevelled room toys, Backyard picket fence posts, and a 1,600-instance zero-GC particle pool.
+4. **Physical Sky & HDRI:** Three.js `Sky` atmospheric scattering shader + Poly Haven 1K `.hdr` PMREM environment lighting.
+5. **Soft Shadows & AO:** `VSMShadowMap` (radius 4), soft radial grounded contact shadows under every baby, Crumble Beast, and hurdle, plus dual-radius screen-space AO in `fx.js`.
+6. **Planar Reflections:** Half-resolution oblique-near-plane `Reflector` on Marble Kitchen and Grand Toy Store floors.
+7. **Volumetric Light:** Feathered diagonal god-ray light shafts streaming through mullioned curtained windows + floating golden dust motes.
+8. **Emissive Bloom:** Multi-mip `UnrealBloomPass` (strength `0.34`, radius `0.52`, threshold `1.04`) on Power-Up Gates, Gold Star Coins, Rocket plasma thrusters, pendant lamps, and Mother's halo.
+9. **Motion Blur & Speed Lines:** 10-sample velocity-scaled radial motion blur + dynamic anime/arcade edge speed lines during Rocket Turbo.
+10. **Filmic Tone Mapping & Grade:** ACES/AgX filmic curve, Pixar warm-highlights/cool-shadows split-tone, vignette, subtle film grain, and soft Depth-of-Field edge blur on Menu & Mother's Hug finale.
+
+### Pixar Characters, Crumble Beast Fuzz & Camera Juice
+- **Pixar Babies:** Sculpted chubby lower cheeks, layered eyes (sclera, colored iris, pupil, dual specular catchlights, blinking), expressive curved eyebrows, smiling/crying mouth with tongue, layered hair curls, stitched collar, plush diaper with side tabs, stubby hands with thumb & fingers, pastel booties, and squash-and-stretch procedural crawl/walk/pedal/cry/hug animation.
+- **Crumble Beast:** 3 concentric alpha-dithered fur/fuzz shells over the `plush` PBR caramel core, protruding dark chocolate-chip chunks, furrowed brows, glossy googly eyes, and chattering crumb-toothed jaw.
+- **Cinematic Camera & Hit-Stop:** Lower chase camera (`y = 2.55, z = -5.15`) with speed FOV kick (`56° → 74°`), 60 ms hit-stop + camera shake on impacts, and instant front-3/4 crying camera showing both crying baby and looming Crumble Beast.
+
+### Bugs Fixed in v2 Verification Passes
+- Fixed lingering menu fade and cry-modal CSS animation delay (`display: none` on hidden menu; instant `display: block` on cry/finish modals).
+- Added warm interior bounce fill light so dark walnut oak rooms keep luminous Pixar sunlit walls.
+- Repositioned the Crying/Feed modal to bottom-right so it never obscures the crying baby or Crumble Beast.
+- Fixed mobile 390×844 portrait top-right HUD wrap so coins and `L10 · FPS` never overlap.
+
+### Ready-to-Paste Claude Code Prompt (v2 Overhaul)
+> Upgrade Pookie Racing to a 9/10 hyperrealistic Three.js showcase using real CC0 1K Poly Haven PBR textures (`plank_flooring_04`, `interior_tiles`, `terrazzo_tiles`, `beige_wall_001`, `concrete_pavers_02`, `grass_ground`, `curly_teddy_natural`) and HDRIs (`cayley_interior`, `citrus_orchard_puresky`) loaded via `RGBELoader` + `PMREMGenerator`. Implement all 10 realism words behind `LEVEL 0–10` plus a Low/High/Ultra quality toggle: hard-surface `RoundedBoxGeometry` furniture & vehicles, real PBR materials, GPU `InstancedMesh` clutter, Three.js `Sky`, `VSMShadowMap` + grounded contact shadows + dual-radius AO, planar `Reflector` on Kitchen & Toy Store, feathered volumetric god-ray beams + dust motes, `UnrealBloomPass`, velocity motion blur + turbo speed lines, and filmic ACES color grade with subtle grain & menu/finale DoF. Sculpt Pixar-style babies with fingers, booties, eyebrows, dual-catchlight eyes, and squash-and-stretch animation, plus a 3-shell fuzzy Crumble Beast.

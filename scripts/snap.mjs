@@ -50,7 +50,7 @@ try {
 
   await page.goto(URL_BASE, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => Boolean(window.__POOKIE__), { timeout: 15000 });
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(1200);
 
   // 1. Title screen (Sunlit Nursery)
   await page.screenshot({ path: path.join(OUT_DIR, '01-menu-nursery.png') });
@@ -80,7 +80,7 @@ try {
     window.__POOKIE__.triggerCry();
   });
   await page.waitForTimeout(550);
-  await page.screenshot({ path: path.join(OUT_DIR, '04-crying-feed-beast.png') });
+  const cm = await page.evaluate(() => ({ cls: document.getElementById('cry-modal')?.className, state: window.__POOKIE__.getState() })); console.log('CRY_MODAL_CLASS', cm); await page.screenshot({ path: path.join(OUT_DIR, '04-crying-feed-beast.png') });
 
   // 5. Grand Toy Store Rocket Stroller Turbo (Tier 5)
   await page.evaluate(() => {
@@ -96,7 +96,7 @@ try {
     window.__POOKIE__.startRace(0);
     window.__POOKIE__.triggerHug();
   });
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(950);
   await page.screenshot({ path: path.join(OUT_DIR, '06-mothers-hug.png') });
 
   // 7. Mobile portrait 9:16 (?reel=1) check

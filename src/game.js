@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LANE_X, TIERS, ROOMS, RIVALS, ECONOMY } from './config.js';
 import { SWITCHES, URL_FLAGS, setLevel, onSwitchesChange, createRng } from './switches.js';
-import { createRoomEnvMap } from './textures.js';
+import { loadPolyHavenHDRI } from './textures.js';
 import { createBaby, createCrumbleBeast, createMother } from './characters.js';
 import { buildRoomWorld } from './world.js';
 import { ParticlePool } from './particles.js';
@@ -44,7 +44,7 @@ export function startPookieRacing() {
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
   renderer.shadowMap.enabled = SWITCHES.shadows;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.VSMShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.94;
 
@@ -63,12 +63,16 @@ export function startPookieRacing() {
   sunLight.shadow.camera.right = 16;
   sunLight.shadow.camera.top = 24;
   sunLight.shadow.camera.bottom = -16;
-  sunLight.shadow.bias = -0.0005;
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.radius = 4;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  const hemiLight = new THREE.HemisphereLight(0xd8eeff, 0xd4a97d, 0.62);
+  const hemiLight = new THREE.HemisphereLight(0xe6f2ff, 0xe8c49e, 0.85);
   scene.add(hemiLight);
+  const bounceLight = new THREE.DirectionalLight(0xfff1dc, 0.95);
+  bounceLight.position.set(16, 12, -10);
+  scene.add(bounceLight);
 
   const particles = new ParticlePool(scene, 1600);
   const post = createPostPipeline(renderer, scene, camera);
@@ -113,6 +117,7 @@ export function startPookieRacing() {
   let animTime = 0;
   let hudAccum = 0;
   let camShake = 0;
+  let hitStopTimer = 0;
 
   // Player physics state
   const player = {
@@ -146,9 +151,13 @@ export function startPookieRacing() {
     sunLight.color.setHex(room.sunColor);
     sunLight.intensity = room.sunIntensity;
 
-    if (currentEnvMap) currentEnvMap.dispose();
-    currentEnvMap = createRoomEnvMap(renderer, room);
-    scene.environment = SWITCHES.hdri ? currentEnvMap : null;
+    const hdriKind = room.id === 3 ? 'outdoor' : 'interior';
+    loadPolyHavenHDRI(renderer, hdriKind).then((envTex) => {
+      if (!envTex) return;
+      currentEnvMap = envTex;
+      scene.environment = SWITCHES.sky ? currentEnvMap : null;
+      scene.environmentIntensity = room.id === 3 ? 1.05 : 0.85;
+    });
   }
 
   function loadRoom(roomId) {
@@ -315,10 +324,10 @@ export function startPookieRacing() {
     ui.syncSwitchesUI();
     renderer.shadowMap.enabled = SWITCHES.shadows;
     sunLight.castShadow = SWITCHES.shadows;
-    scene.environment = SWITCHES.hdri ? currentEnvMap : null;
-    playerChar.skinMat.emissiveIntensity = SWITCHES.sss ? 0.22 : 0.0;
+    scene.environment = SWITCHES.sky ? currentEnvMap : null;
+    playerChar.skinMat.emissiveIntensity = SWITCHES.pbr ? 0.18 : 0.0;
     rivalChars.forEach((rc) => {
-      rc.char.skinMat.emissiveIntensity = SWITCHES.sss ? 0.22 : 0.0;
+      rc.char.skinMat.emissiveIntensity = SWITCHES.pbr ? 0.18 : 0.0;
     });
     if (currentWorld) currentWorld.syncSwitches();
     post.syncSwitches();
@@ -335,10 +344,8 @@ export function startPookieRacing() {
       turboPlayer();
     } else if (e.key >= '0' && e.key <= '9') {
       setLevel(parseInt(e.key, 10));
-    } else if (e.key === '-') {
+    } else if (e.key === '-' || e.key === '=' || e.key === '+') {
       setLevel(10);
-    } else if (e.key === '=' || e.key === '+') {
-      setLevel(11);
     }
   });
 
@@ -543,13 +550,16 @@ export function startPookieRacing() {
         if (player.hasShield) {
           player.hasShield = false;
           playerChar.setTierVisual(player.tier, false);
+          hitStopTimer = 0.045;
+          camShake = 0.22;
           sound.playShieldBlock();
           ui.showToast('🛡️ Bumper Shield absorbed the crash!', 1200);
           particles.burst(player.x, 0.7, player.z, [0x38bdf8, 0xffffff], 16, 4.5);
         } else {
           player.slowTimer = 1.15;
           player.coinStreak = 0;
-          camShake = 0.35;
+          camShake = 0.42;
+          hitStopTimer = 0.06;
           sound.playBonk();
           ui.showToast('💥 Toy Hurdle Bonk!', 950);
           particles.burst(player.x, 0.6, player.z, [0xff595e, 0xffca3a, 0x1982c4], 16, 4.8);
@@ -732,7 +742,9 @@ export function startPookieRacing() {
     const dt = rawDt * timeScale;
     animTime += dt;
 
-    if (mode === 'racing') {
+    if (hitStopTimer > 0) {
+      hitStopTimer -= rawDt;
+    } else if (mode === 'racing') {
       accum += rawDt;
       while (accum >= FIXED_DT) {
         stepRace(FIXED_DT);
@@ -741,8 +753,24 @@ export function startPookieRacing() {
       }
     }
 
+    // Floating sunlit golden dust motes in volumetric light!
+    if (SWITCHES.volumetric && SWITCHES.instancing && Math.random() < rawDt * 18) {
+      particles.spawn(
+        player.x + (Math.random() - 0.5) * 9.0,
+        0.9 + Math.random() * 3.8,
+        player.z + 2 + Math.random() * 14,
+        (Math.random() - 0.5) * 0.25,
+        0.12 + Math.random() * 0.18,
+        (Math.random() - 0.5) * 0.25,
+        0xfff2c2,
+        1.8,
+        0.38,
+        -0.08
+      );
+    }
+
     // Update character animations
-    playerChar.updateAnim(animTime, player.speed, player.tier, player.crying, mode === 'hug', player.turboTimer > 0);
+    playerChar.updateAnim(animTime, player.speed, player.tier, player.crying, mode === 'hug', player.turboTimer > 0, player.y);
     for (const rv of rivals) {
       rv.char.updateAnim(animTime, rv.speed, rv.tier, false, false, false);
     }
@@ -778,32 +806,35 @@ export function startPookieRacing() {
       const sy = (Math.random() - 0.5) * camShake;
       if (player.crying) {
         // Dramatic front-3/4 camera: shows crying baby's face + looming Crumble Beast right behind!
-        const targetCamX = player.x + 2.4 + sx;
-        const targetCamY = 2.05 + sy;
-        const targetCamZ = player.z + 4.4;
-        camera.position.x += (targetCamX - camera.position.x) * Math.min(1, rawDt * 7);
-        camera.position.y += (targetCamY - camera.position.y) * Math.min(1, rawDt * 7);
-        camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, rawDt * 7);
-        camera.lookAt(player.x * 0.6, 1.15, player.z - 2.2);
+        const targetCamX = player.x + 2.6 + sx;
+        const targetCamY = 2.15 + sy;
+        const targetCamZ = player.z + 4.9;
+        camera.position.x += (targetCamX - camera.position.x) * Math.min(1, rawDt * 12);
+        camera.position.y += (targetCamY - camera.position.y) * Math.min(1, rawDt * 12);
+        camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, rawDt * 12);
+        camera.lookAt(player.x * 0.4, 1.18, player.z - 2.3);
       } else {
-        const targetCamX = player.x * 0.58 + sx;
-        const targetCamY = 3.45 + player.y * 0.35 + sy;
-        const targetCamZ = player.z - 6.4;
+        // Cinematic low dynamic chase camera!
+        const targetCamX = player.x * 0.62 + sx;
+        const targetCamY = 2.55 + player.y * 0.32 + sy;
+        const targetCamZ = player.z - 5.15;
         camera.position.x += (targetCamX - camera.position.x) * Math.min(1, rawDt * 8);
         camera.position.y += (targetCamY - camera.position.y) * Math.min(1, rawDt * 8);
-        camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, rawDt * 10);
-        camera.lookAt(player.x * 0.35, 1.15 + player.y * 0.25, player.z + 7.5);
+        camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, rawDt * 11);
+        camera.lookAt(player.x * 0.38, 1.12 + player.y * 0.22, player.z + 8.5);
       }
 
-      const targetFov = 55 + Math.max(0, (player.speed - 6) * 0.85) + (player.turboTimer > 0 ? 9 : 0);
+      const targetFov = 56 + Math.max(0, (player.speed - 5) * 0.95) + (player.turboTimer > 0 ? 11 : 0);
       camera.fov += (targetFov - camera.fov) * Math.min(1, rawDt * 5);
       camera.updateProjectionMatrix();
     }
 
     const speedFactor = mode === 'racing'
-      ? Math.max(0, (player.speed - 9.5) / 14) + (player.turboTimer > 0 ? 0.55 : 0)
+      ? Math.max(0, (player.speed - 8.0) / 13) + (player.turboTimer > 0 ? 0.55 : 0)
       : 0;
-    const fps = post.render(rawDt, speedFactor);
+    const turboFactor = mode === 'racing' && player.turboTimer > 0 ? 1.0 : 0.0;
+    const dofFactor = (mode === 'menu' || mode === 'hug') ? 0.65 : 0.0;
+    const fps = post.render(rawDt, { speedFactor, turboFactor, dofFactor, time: animTime });
     if (Math.random() < 0.1) ui.updateFPS(fps);
   }
 
@@ -813,10 +844,13 @@ export function startPookieRacing() {
     setLevel,
     loadRoom: (id) => { loadRoom(id); if (mode === 'menu') ui.showMenu(save.wallet, save.stars, id); },
     startRace: (id = 0) => {
+      sound.stopCryLoop();
       loadRoom(id);
       mode = 'racing';
       raceTime = 0;
       ui.showRaceHUD(ROOMS[id]);
+      camera.position.set(0, 2.55, -5.15);
+      camera.lookAt(0, 1.12, 8.5);
     },
     setTier: (t, turbo = false) => {
       player.tier = Math.max(0, Math.min(5, t));
@@ -838,9 +872,11 @@ export function startPookieRacing() {
       beastChar.root.position.set(player.x * 0.4, 0, beastZ);
     },
     triggerCry: () => {
-      beastZ = player.z - 5.2;
-      beastChar.root.position.set(0.4, 0, beastZ);
+      beastZ = player.z - 4.6;
+      beastChar.root.position.set(-0.35, 0, beastZ);
       triggerCrying('Missed rewards! Feed Pookie!');
+      camera.position.set(player.x + 2.6, 2.15, player.z + 4.9);
+      camera.lookAt(player.x * 0.4, 1.18, player.z - 2.3);
     },
     triggerHug: () => {
       player.z = currentWorld.finishZ + 0.5;

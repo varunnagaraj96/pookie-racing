@@ -1,17 +1,25 @@
 import { ROOMS, TIERS, ECONOMY } from './config.js';
-import { REALISM_WORDS, SWITCHES, setLevel, setWord } from './switches.js';
+import { REALISM_WORDS, SWITCHES, setLevel, setWord, setQuality } from './switches.js';
 
 export function createUI(rootEl, callbacks) {
   rootEl.innerHTML = `
     <!-- Realism Switch Drawer -->
     <div class="fx-drawer-wrap">
-      <button id="fx-toggle" class="fx-toggle-btn">✨ LEVEL <span id="fx-lvl-badge">11</span> · <span id="fps-badge">60</span> FPS</button>
+      <button id="fx-toggle" class="fx-toggle-btn">✨ L<span id="fx-lvl-badge">10</span> · <span id="fps-badge">60</span> FPS</button>
       <div id="fx-drawer" class="fx-drawer">
         <div class="fx-level-row">
-          <span>Realism Ladder</span>
-          <span id="fx-lvl-text">LEVEL 11 / 11</span>
+          <span>Quality</span>
+          <div style="display:flex;gap:4px;">
+            <button class="q-btn" data-q="low" style="font-size:10px;padding:2px 6px;border-radius:6px;border:none;cursor:pointer;">Low</button>
+            <button class="q-btn" data-q="high" style="font-size:10px;padding:2px 6px;border-radius:6px;border:none;cursor:pointer;">High</button>
+            <button class="q-btn" data-q="ultra" style="font-size:10px;padding:2px 6px;border-radius:6px;border:none;cursor:pointer;">Ultra</button>
+          </div>
         </div>
-        <input id="fx-slider" type="range" min="0" max="11" value="11" />
+        <div class="fx-level-row">
+          <span>10-Word Realism</span>
+          <span id="fx-lvl-text">LEVEL 10 / 10</span>
+        </div>
+        <input id="fx-slider" type="range" min="0" max="10" value="10" />
         <div class="fx-words" id="fx-words"></div>
       </div>
     </div>
@@ -142,9 +150,19 @@ export function createUI(rootEl, callbacks) {
   el('fx-toggle').addEventListener('click', () => el('fx-drawer').classList.toggle('open'));
   el('fx-slider').addEventListener('input', (e) => setLevel(parseInt(e.target.value, 10)));
 
+  rootEl.querySelectorAll('.q-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setQuality(btn.dataset.q));
+  });
+
   function syncSwitchesUI() {
     el('fx-lvl-badge').textContent = SWITCHES.LEVEL;
-    el('fx-lvl-text').textContent = `LEVEL ${SWITCHES.LEVEL} / 11`;
+    el('fx-lvl-text').textContent = `LEVEL ${SWITCHES.LEVEL} / 10`;
+    rootEl.querySelectorAll('.q-btn').forEach((btn) => {
+      const active = btn.dataset.q === SWITCHES.quality;
+      btn.style.background = active ? '#ff9a62' : 'rgba(255,255,255,0.16)';
+      btn.style.color = active ? '#2a1d1a' : '#fff';
+      btn.style.fontWeight = active ? '800' : '600';
+    });
     el('fx-slider').value = SWITCHES.LEVEL;
     REALISM_WORDS.forEach((w) => {
       wordCheckboxes[w.key].checked = SWITCHES[w.key];
@@ -233,7 +251,10 @@ export function createUI(rootEl, callbacks) {
   function showRaceHUD(room) {
     el('menu-overlay').classList.add('hidden');
     el('race-hud').classList.remove('hidden');
+    el('cry-modal').classList.remove('show');
     el('finish-modal').classList.remove('show');
+    el('beast-warning').classList.remove('show');
+    el('toast-banner').classList.remove('show');
     el('hud-room-name').textContent = `${room.icon} ${room.name}`;
   }
 
